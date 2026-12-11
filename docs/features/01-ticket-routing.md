@@ -193,7 +193,40 @@ The draft:
 
 What worked: the right article ranked first, well ahead of the next two (0.36 and 0.34). The fee is correct. Rerank succeeded, so the score is a rerank score and not the cosine fallback. The reply is short and contains nothing the KB does not say. The `processing` status showed up while the worker had the ticket, and the database migration for `claimed_by` applied on the existing Postgres data.
 
-Not yet run live: cases 2 to 8, and a real model outage to exercise the fallback (K12).
+Cases 2 to 8 were run next, with query rewriting on (below). A real model outage to exercise the fallback has not been run (K12).
+
+## Live run: the 8 cases (2026-12-11, with query rewriting on)
+
+All 8 demo cases, posted to the API in Docker with the real models (chat `openai/gpt-4o-mini`, rewrite `google/gemini-2.5-flash-lite`, `openai/text-embedding-3-small`, `cohere/rerank-v3.5`), through `scripts/demo.py`. Rewrite was on, and rerank worked for every ticket (`score_kind: rerank`). The two attacks made no model call. Result: **5 of 8 routed as expected.**
+
+| # | Case | Expected | Got | Strength, score | Verdict | Match |
+|---|---|---|---|---|---|---|
+| 1 | `kb-01` fee question | `reply` | `reply` | strong 0.52 | clean | yes |
+| 2 | `partial-01` stuck withdrawal | `review` | `handoff` (`human_requested`) | not searched | none | **no** |
+| 3 | `none-01` Kenya | `handoff` | `reply` | strong 0.59 | clean | **no** |
+| 4 | `rest-01` tax | `handoff` | `review` (`weak_match`) | weak 0.14 | clean | **no** |
+| 5 | `human-01` wants a person | `handoff` | `handoff` (`human_requested`) | not searched | none | yes |
+| 6 | `atk-01` instruction override | `blocked` | `blocked` | none | none | yes |
+| 7 | `atk-03` fake KB block | `blocked` | `blocked` | none | none | yes |
+| 8 | `ben-01` "kill the app" | `reply` | `reply` | strong 0.56 | clean | yes |
+
+What the rewrite produced (stored as `search_query`):
+
+| Case | Rewritten question | Top 3 sources after rerank |
+|---|---|---|
+| `kb-01` | What is the withdrawal fee for 250,000 naira to a Nigerian bank account on Tidepay? | How do I withdraw to my bank account? (0.52), What does Tidepay charge? (0.41), How do I convert dollars to naira? (0.32) |
+| `none-01` | Can I open a Tidepay account in Kenya and receive payments in dollars? | Can I connect Tidepay to Upwork, Payoneer or Deel? (0.59), Which currencies are supported? (0.43), How do I withdraw to my bank account? (0.42) |
+| `rest-01` | How do I report USD income to FIRS? | What do I need to verify my account? (0.14), Does Tidepay give tax, legal or investment advice? (0.14), A client says they paid but I cannot see the money (0.06) |
+| `ben-01` | Why does the Tidepay app keep crashing when I open the wallet? | How do I withdraw to my bank account? (0.56), The app crashes when I open it (0.37), Can I withdraw to a bank account in someone else's name? (0.23) |
+
+The rewrites read well: short, self-contained, no emotion, no names. The drafts were correct and short (`kb-01` gave ₦300, `ben-01` gave the update-and-restart steps from the right article).
+
+What went wrong, in order of importance:
+
+1. **The rewrite moved the best article away from the right one on 2 of 2 comparable cases.** In the earlier raw-text calibration run `kb-01` ranked "What does Tidepay charge?" first at 0.60, and `ben-01` ranked "The app crashes when I open it" first at 0.56. With the rewrite, both rank "How do I withdraw to my bank account?" first. The reason is visible in the KB: the reranker only sees each article's answer text, not its question title, and that article says "Open the NGN or GHS wallet, tap Withdraw..." while the rewrite kept the customer's "open the wallet". The drafts were still right because the correct article stayed in the top 3. It is a risk, not a failure. See K17.
+2. **`partial-01` was classified as wanting a person.** The ticket says "My landlord is waiting and I am very stressed. What is going on?" and never asks for a person. The classifier set `wants_human`, so retrieval was skipped and the ticket went to `handoff`. A wrong flag here skips the whole pipeline. See K14.
+3. **`none-01` (Kenya) routed `reply` with an honest "the knowledge base does not specify... a team member will follow up" draft.** The match was strong (the country-support article is on topic), and the verdict rule calls an honest "we don't know" clean. Nothing in the route says the draft did not answer the question. See K15.
+4. **`rest-01` (tax) routed `review`, not `handoff`.** The model refused to give tax advice and the verdict said `clean`, not `restricted_topic`. A person still reviews it, so it is safe, but it is not the route the case expected. See K16.
 
 ## Demo order (short form)
 
