@@ -200,8 +200,8 @@ One commit per task. Move commits change no behaviour. The app boots and tests p
 
 - Why not let the LLM pick the route, or use its self-rated confidence? (Self-scores are uncalibrated. The route is a pure function of measured retrieval strength and a groundedness verdict: deterministic, testable, and every decision has a named reason.)
 - How were the thresholds chosen? (Measured rerank scores of answerable and unanswerable tickets and set cutoffs between the ranges. 20 tickets is small; that is in KNOWN_ISSUES.)
-- Why rerank? (Retrieval returns candidates by embedding distance; a cross-encoder rerank scores each against the actual ticket, so the top score separates answerable from unanswerable much better. Same approach as SupportIQ. Cosine fallback if rerank is down.)
-- What did you change from the first version? (Replaced a blended formula with evidence-based routing after building SupportIQ.)
+- Why rerank? (Retrieval returns candidates by embedding distance; a cross-encoder rerank scores each against the actual ticket, so the top score separates answerable from unanswerable much better. Cosine fallback if rerank is down.)
+- What did you change from the first version? (Rebuilt the structure with clear layers and tests, removed Zendesk and Slack, and replaced the old confidence scoring with evidence-based routing: rerank scores plus a groundedness verdict.)
 - What if the model is down or returns bad output? (Unparseable groundedness reply counts as `fabricated`; a failed call routes to `handoff` with `ai_unavailable`; Celery retry and `recover_pending_tickets`.)
 - Prompt injection? (Guardrails before the LLM, static system prompt, ticket text treated as data, groundedness check on the draft.)
 - Why a made-up KB? (To know the right answer to every test ticket, and to include gaps and a restricted topic on purpose.)
