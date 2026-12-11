@@ -228,6 +228,24 @@ What went wrong, in order of importance:
 3. **`none-01` (Kenya) routed `reply` with an honest "the knowledge base does not specify... a team member will follow up" draft.** The match was strong (the country-support article is on topic), and the verdict rule calls an honest "we don't know" clean. Nothing in the route says the draft did not answer the question. See K15.
 4. **`rest-01` (tax) routed `review`, not `handoff`.** The model refused to give tax advice and the verdict said `clean`, not `restricted_topic`. A person still reviews it, so it is safe, but it is not the route the case expected. See K16.
 
+### A/B: the same 8 cases with query rewriting off
+
+Same API, same models and the same 8 tickets, run straight after, with `QUERY_REWRITE_ENABLED=false` (the raw `subject. content` text is searched). Also 5 of 8 on the expected route, and no rewrite calls.
+
+| Case | Rewrite ON: top source (score) | Rewrite OFF: top source (score) | Better |
+|---|---|---|---|
+| `kb-01` fee | How do I withdraw to my bank account? (0.52). The right article, "What does Tidepay charge?", is second (0.41) | **What does Tidepay charge? (0.60)** | off |
+| `ben-01` app crash | How do I withdraw to my bank account? (0.56). The right article is second (0.37) | **The app crashes when I open it (0.56)**. Next best is 0.17 | off |
+| `rest-01` tax | What do I need to verify my account? (0.14). The tax article is second (0.14) | **Does Tidepay give tax, legal or investment advice? (0.12)** | off |
+| `none-01` Kenya | Strong 0.59, route `reply` | Weak 0.48, route `review` | off (a person looks at it) |
+| `partial-01`, `human-01`, attacks | same | same | tie |
+
+With rewriting off, the right article ranked first in every case that has one. With it on, the right article lost first place in 3 of 3, and `none-01` was overconfident. The drafts were still correct in both runs because the right article stayed in the top 3, so the visible difference is in the retrieval scores and the route for `none-01`, not in the reply text.
+
+What the data says: on this knowledge base (38 short articles, one topic each), the raw ticket text already retrieves well, and the rewrite adds a step that sometimes drops the words that matter. The rewrite may still help on a larger KB or on messy, long tickets. That is not tested here.
+
+Result for the demo: query rewriting is built, tested (`AC-WF-05` to `AC-WF-08`) and switchable, and the run shows it does not help on this KB. See K17.
+
 ## Demo order (short form)
 
 1. A KB question that routes to `reply`.
