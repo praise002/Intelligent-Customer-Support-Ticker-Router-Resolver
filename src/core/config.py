@@ -14,7 +14,7 @@ class Settings(BaseSettings):
     EMBEDDING_MODEL: str = "openai/text-embedding-3-small"
     RERANK_MODEL: str = "cohere/rerank-v3.5"
     LLM_TIMEOUT_SECONDS: float = 30
-    RERANK_TIMEOUT_SECONDS: float = 5
+    RERANK_TIMEOUT_SECONDS: float = 15
 
     CHROMA_DIR: str = "data/chroma"
     KB_PATH: str = "data/kb/halcyon-pay-faq.md"

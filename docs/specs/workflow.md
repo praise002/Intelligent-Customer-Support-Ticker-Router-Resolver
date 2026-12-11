@@ -8,7 +8,7 @@
 ## Rules
 
 - **R-WF-01 Retrieval.** The ticket's subject and content are searched in ChromaDB (cosine index), top `RAG_CANDIDATES` (10) chunks. One chunk is one knowledge base question and its answer.
-- **R-WF-02 Rerank.** The candidates are reranked by OpenRouter (`RERANK_MODEL`, timeout 5 s, no retries). The top relevance score is the ticket's score, `score_kind: rerank`.
+- **R-WF-02 Rerank.** The candidates are reranked by OpenRouter (`RERANK_MODEL`, timeout 15 s, one retry). The top relevance score is the ticket's score, `score_kind: rerank`.
 - **R-WF-03 Match strength with rerank.** `strong` if top >= `RAG_CONFIDENCE_THRESHOLD`; `weak` if top >= `RAG_ANSWER_FLOOR` and below the threshold; otherwise `none`. If the floor is not below the threshold nothing is `weak`. No candidates is `none`.
 - **R-WF-04 Fallback.** If rerank fails or times out, the cosine order is used, `score_kind: cosine`, and the strength is `strong` at or above `RAG_COSINE_MIN_SCORE`, otherwise `none`. There is no weak band.
 - **R-WF-05 Draft.** Unless the route is already decided (R-WF-08), the model drafts a reply from the top 3 sources only. It may call the KYC status tool (at most 2 calls). It never promises a refund or any action and gives no tax, legal or investment advice.

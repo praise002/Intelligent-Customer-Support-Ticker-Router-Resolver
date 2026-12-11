@@ -34,21 +34,21 @@ class ChromaVectorStore:
     def __init__(self, embeddings: Embeddings, persist_dir: str | None = None):
         directory = Path(persist_dir or settings.CHROMA_DIR)
         directory.mkdir(parents=True, exist_ok=True)
-        self.store = Chroma(
+        self._embeddings = embeddings
+        self._directory = str(directory)
+        self.store = self._open()
+
+    def _open(self) -> Chroma:
+        return Chroma(
             collection_name=COLLECTION,
-            embedding_function=embeddings,
-            persist_directory=str(directory),
+            embedding_function=self._embeddings,
+            persist_directory=self._directory,
             collection_metadata={"hnsw:space": "cosine"},
         )
 
     def reset(self) -> None:
         self.store.delete_collection()
-        self.store = Chroma(
-            collection_name=COLLECTION,
-            embedding_function=self.store.embeddings,
-            persist_directory=self.store._persist_directory,
-            collection_metadata={"hnsw:space": "cosine"},
-        )
+        self.store = self._open()
 
     def add(self, chunks: list[KBChunk]) -> None:
         self.store.add_texts(
