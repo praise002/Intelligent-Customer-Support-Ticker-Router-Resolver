@@ -20,18 +20,102 @@ A customer submits a ticket. The service decides what happens to it:
 1. `POST /api/v1/tickets` validates and checks the text (injection, jailbreak, spam). An unsafe ticket is stored as `blocked` and stops. A safe one is stored as `pending` and queued. The call returns at once.
 2. A Celery worker on the `classification` queue classifies it: issue type, priority, and whether the customer asked for a person.
 3. The ticket moves to the `processing` queue, a priority queue where `high` tickets run before `low` ones.
-4. The worker searches the knowledge base in Chroma, reranks the top 10 chunks through OpenRouter, and turns the best score into a match strength.
-5. The model drafts a reply from the top chunks. It may call the KYC status tool.
+4. The worker searches the knowledge base in Chroma, which returns the 10 closest chunks. OpenRouter reranks those 10, and the best score becomes the match strength. Only the top 3 chunks after reranking go to the drafting model and are returned as `sources`.
+5. The model drafts a reply from the top 3 chunks. It may call the KYC status tool (see below).
 6. A second model call checks the draft against the chunks and returns a verdict.
 7. `route_ticket` picks the route from the strength, the verdict and the flags. The result is stored on the ticket.
 8. `GET /api/v1/tickets/{id}` returns the route, the reason, the strength, the score, the verdict, the sources and the draft.
 
 A ticket where the customer asked for a person skips retrieval and drafting. A ticket with no match skips drafting and the verdict.
 
+## Example: request and response
+
+The values below are illustrative. Real scores depend on the models.
+
+**1. Submit.** `POST /api/v1/tickets`
+
+```json
+{
+  "subject": "Withdrawal fee to GTBank",
+  "content": "How much do I pay when I withdraw 250,000 naira to my Nigerian bank account?",
+  "email": "tola.adebayo@example.com",
+  "name": "Tola Adebayo"
+}
+```
+
+Response `201`. The routing fields are still empty because the worker has not run yet:
+
+```json
+{
+  "status": "success",
+  "message": "Ticket queued for routing",
+  "data": {
+    "id": "3f6c0a52-8d1e-4b7a-9c55-2a1e6f0b7d11",
+    "subject": "Withdrawal fee to GTBank",
+    "status": "pending",
+    "route": null,
+    "reason": null,
+    "match_strength": null,
+    "verdict": null,
+    "draft_response": null
+  }
+}
+```
+
+**2. Fetch the result.** `GET /api/v1/tickets/3f6c0a52-8d1e-4b7a-9c55-2a1e6f0b7d11` a few seconds later:
+
+```json
+{
+  "status": "success",
+  "message": "",
+  "data": {
+    "id": "3f6c0a52-8d1e-4b7a-9c55-2a1e6f0b7d11",
+    "status": "completed",
+    "issue_type": "billing",
+    "priority": "medium",
+    "route": "reply",
+    "reason": null,
+    "match_strength": "strong",
+    "top_score": 0.60,
+    "score_kind": "rerank",
+    "verdict": "clean",
+    "sources": [
+      { "title": "What does Halcyon Pay charge?", "section": "Fees", "score": 0.60, "snippet": "..." }
+    ],
+    "draft_response": "Hi Tola, ...",
+    "explanation": "Top match 0.60 is strong and the draft is grounded, so the draft can be sent to the customer."
+  }
+}
+```
+
+A ticket that lands on `review` has the same shape, with `route: "review"`, a `reason` such as `weak_match`, and an `explanation` such as "Top match 0.44 is weak; the best match is only partial, so a person reviews the draft before it is sent." The customer-facing rule is the same for every route: the draft is stored, and nothing is sent anywhere.
+
+## Example: the KYC status tool
+
+A customer writes: "I uploaded my passport and a utility bill two days ago and it still says pending. What is happening with my verification?" from `ada.nnamdi@yahoo.com`.
+
+1. The drafting model sees the question, the customer's email and the top 3 chunks. The answer prompt tells it to use `check_kyc_status` for verification-status questions.
+2. The model asks to call `check_kyc_status(email="ada.nnamdi@yahoo.com")`. At most 2 calls are allowed per ticket.
+3. The tool is a plain function over mock records (a stand-in for a verification provider). It returns:
+
+   ```json
+   {
+     "status": "pending_review",
+     "last_updated": "2026-03-19T10:15:00Z",
+     "notes": "Passport and utility bill received. Waiting for a person to check them."
+   }
+   ```
+
+   An email with no record returns `{"error": "No verification record found for nobody@example.com."}`.
+4. The model writes the draft using that result and the KB article that explains `pending_review`.
+5. The groundedness check receives the sources and the tool result, so a draft that repeats the tool's status is not flagged as invented.
+
+Mock records exist for `ada.nnamdi@yahoo.com` (`pending_review`), `chidi.okafor@gmail.com` (`approved`) and `blessing.trade@gmail.com` (`declined`).
+
 ## Why it is built this way
 
 - **The model never picks the route.** It labels inputs (issue type, draft, verdict). A pure function decides. Each routing row has a unit test, and every non-reply route carries a named reason you can show.
-- **Evidence, not a self-score.** The first version asked the model for a confidence and blended it with similarity. The model graded its own answer. Match strength now comes from rerank scores, and a separate check tests the draft against the sources.
+- **Evidence, not a self-score.** Match strength comes from rerank scores, and a separate check tests the draft against the sources.
 - **Fail safe.** An unparseable verdict counts as `fabricated`. A failed model call is `ai_unavailable`. Both go to `handoff`.
 - **Background work.** Rerank and two model calls take seconds, so the API only stores and queues.
 - **Layering.** Router, service, repository. `ai/` and `workflow/` never touch the database. Architecture tests enforce it.
