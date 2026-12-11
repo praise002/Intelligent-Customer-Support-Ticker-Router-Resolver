@@ -97,10 +97,44 @@ Also built: **model fallback** (OpenRouter tries backup models in order) and **q
    - 5 of 8 demo cases matched the route I expected, in both runs. The misses show real design gaps: a draft that only says "we don't know, we'll follow up" can still route `reply` (K15), and a tax question was caught as a weak match rather than a policy handoff (K16).
    - Single tenant: one KB, global thresholds, no auth. A multi-tenant version would add a tenant id on every row, a tenant-scoped repository and per-tenant thresholds.
 
-## Likely questions
+## Questions and simple answers
 
-- **How did you choose 0.5 and 0.10?** Starting values from an earlier project, calibrated once on 20 tickets: answerable tickets scored 0.46 to 0.76 on rerank, and the two unanswerable tickets that were reranked scored 0.30 and 0.44. That is a very small sample, so I call the thresholds indicative.
-- **Why not let the model choose the route?** I cannot test or explain a model's choice. A function with a named reason I can.
-- **What if the model is down?** Retries, then OpenRouter fallback models, then `handoff` with `ai_unavailable`. Fallback is unit tested but not yet tested against a real outage.
-- **What would you do next?** Return an "answered" signal so a "we don't know" draft does not route `reply`, run the A/B on a bigger KB, give the reranker the article title as well as the answer, and add tenants and auth.
-- **What did you change from your first version?** It was built while I was learning. I rebuilt the structure with layering and tests, removed Zendesk and Slack, and replaced the old confidence scoring with measured evidence (rerank scores) plus a verdict from a second check.
+**The idea**
+
+1. *What does it do?* It reads a support ticket, looks for the answer in the help articles, and decides: send the reply, have a person check it, or hand it to a person.
+2. *Why not let an AI answer everything?* It can invent a fee or promise a refund. This only sends an answer that is backed by the articles.
+3. *Why three routes?* They match what a support team does: send it, check it first, or take it over. Every route has a named reason.
+
+**Routing**
+
+4. *How does it decide the route?* A short checklist in code. It looks at four facts: did the customer ask for a person, did a model call fail, how well the articles match, and whether the draft is backed by them. The first rule that fits wins.
+5. *Why not let the model choose?* I can't test or explain a model's choice. I can test a checklist, and every decision has a reason I can show.
+6. *What is the verdict?* A second AI check that compares the draft with the articles. It says `clean`, `contradicts_kb`, `fabricated` (invented something) or `restricted_topic` (tax or legal advice).
+7. *What is match strength?* A ranking tool scores each article against the ticket. 0.5 or more is strong, 0.10 to 0.5 is weak, below that is none.
+8. *How did you pick 0.5 and 0.10?* They are starting values from an earlier project. I checked them once on 20 test tickets: answerable ones scored 0.46 to 0.76. The sample is small, so I call them indicative.
+
+**AI**
+
+9. *What is RAG here?* It searches the articles, gives the best three to the model, and tells it to answer only from them.
+10. *Why rerank?* The first search finds 10 candidates quickly. The rerank step reads each one against the actual ticket and scores it, which is more accurate.
+11. *What is query rewriting, and why is it off?* A cheap model turns the ticket into one clean search question. I measured it on and off with the same 8 tickets: off ranked the right article first every time, and on lost first place in 3 of 3 cases. So the recommendation is off for this small KB.
+12. *How do you stop prompt injection?* Four layers. Pattern rules block known attacks. A cheap model check catches paraphrased ones. The model prompts keep ticket text as data. The verdict check stops a draft that follows an injected claim.
+13. *What if the AI is wrong?* If it invents something, the verdict catches it and a person takes the ticket. If the match is weak, a person reviews it. Only strong and clean answers are sent.
+14. *What if the AI provider is down?* Retries first, then backup models through OpenRouter, then the ticket goes to a person with the reason `ai_unavailable`.
+
+**Engineering**
+
+15. *Why background jobs?* Routing takes about 15 seconds. The API saves the ticket, queues it and answers at once. Workers do the slow part.
+16. *How do you avoid handling a ticket twice?* A `processing` status, one atomic database claim per ticket, and a recovery job that only touches tickets with no activity for 30 minutes.
+17. *Why router, service, repository?* Each layer has one job, and architecture tests fail if someone breaks the rule. It keeps the AI code away from the database.
+18. *How do you test without real models?* Fakes for the model, the search and the reranker: 92 tests, no network. I also ran the real stack and recorded the results, because fakes once hid a real bug.
+19. *What does a ticket cost?* About 5 model calls (guardrail, rewrite, classify, draft, verdict), plus one search and one rerank. The guardrail and rewrite use a cheaper model.
+20. *How would it handle 1,000 tickets an hour?* More workers, the priority queue, watching the provider's rate limits, and a shared vector store.
+
+**Honesty questions**
+
+21. *What does not work well yet?* A draft that says "we don't know, a person will follow up" can still be sent as a `reply`. A tax question was caught as a weak match, not as a policy case. Thresholds need more data. Both are in the known issues.
+22. *What would you do next?* Add an "answered the question" signal, run the rewrite test on a bigger KB, give the reranker the article titles, and add tenants and login.
+23. *Is it multi-tenant?* No. One knowledge base, global thresholds, no login. A multi-tenant version needs a tenant id on every row and per-tenant settings.
+24. *What changed from your first version?* I rebuilt the structure with clear layers and tests, removed Zendesk and Slack, and replaced the old confidence scoring with measured evidence plus a verdict.
+25. *What did you learn?* Measure before trusting an idea. Query rewriting looked right and tested worse. A model flag that skips the whole pipeline needs evidence in code.
