@@ -8,6 +8,7 @@ class FakeLLM:
     def __init__(self) -> None:
         self.verdict = Verdict.clean
         self.fail_answer = False
+        self.fail_rewrite = False
         self.calls: list[str] = []
 
     async def structured(self, messages, schema):
@@ -23,6 +24,11 @@ class FakeLLM:
         )
 
     async def complete(self, messages):
+        if "search question" in str(messages[0].content):
+            self.calls.append("rewrite")
+            if self.fail_rewrite:
+                raise RuntimeError("provider down")
+            return "What is the fee to withdraw 250,000 naira to a Nigerian bank?"
         self.calls.append("answer")
         if self.fail_answer:
             raise RuntimeError("provider down")
@@ -32,8 +38,10 @@ class FakeLLM:
 class FakeStore:
     def __init__(self, chunks: list[Retrieved] | None = None) -> None:
         self.chunks = chunks if chunks is not None else []
+        self.queries: list[str] = []
 
     def search(self, query: str, k: int):
+        self.queries.append(query)
         return self.chunks[:k]
 
     def count(self) -> int:
@@ -43,11 +51,15 @@ class FakeStore:
 class FakeReranker:
     def __init__(self, scores: list[float] | None = None) -> None:
         self.scores = scores
+        self.per_call: list[list[float] | None] = []  # if set, one entry per call, in order
+        self.queries: list[str] = []
 
     async def rerank(self, query, documents):
-        if self.scores is None:
+        self.queries.append(query)
+        scores = self.per_call.pop(0) if self.per_call else self.scores
+        if scores is None:
             return None
-        return self.scores[: len(documents)]
+        return scores[: len(documents)]
 
 
 def chunk(title: str = "Withdrawal fees", cosine: float = 0.8) -> Retrieved:

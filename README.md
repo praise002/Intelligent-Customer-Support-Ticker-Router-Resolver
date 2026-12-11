@@ -19,7 +19,7 @@ POST /api/v1/tickets
    v  safe: stored as pending, queued
 Celery worker: classify          issue type, priority, wants_human          (queue: classification)
 Celery worker: workflow          (queue: processing, priority queue: high first)
-   1. retrieve    ChromaDB top 10 chunks
+   1. retrieve    LLM rewrites the ticket into a search question, ChromaDB top 10 chunks
    2. rerank      OpenRouter rerank -> top score -> match strength: strong | weak | none
    3. generate    LLM drafts an answer from the top 3 sources
    4. check       LLM verdict on the draft: clean | contradicts_kb | fabricated | restricted_topic
@@ -75,7 +75,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-70 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 18 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
+77 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 18 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
 
 ## Project layout
 

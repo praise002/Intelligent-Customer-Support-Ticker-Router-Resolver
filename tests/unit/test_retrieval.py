@@ -46,3 +46,28 @@ async def test_ac_ret_04_failed_rerank_falls_back_to_cosine():
 async def test_ac_ret_05_empty_store_is_no_match():
     evidence = await gather_evidence("q", FakeStore([]), FakeReranker([]))
     assert evidence.strength == S.none and evidence.top_score is None
+
+
+async def test_ac_ret_06_second_search_never_lowers_the_result():
+    store = FakeStore([chunk("A"), chunk("B")])
+    reranker = FakeReranker()
+    reranker.per_call = [[0.3, 0.1], [0.2, 0.7]]
+    evidence = await gather_evidence("rewrite", store, reranker, also="own words")
+    assert [i.chunk.title for i in evidence.chunks] == ["B", "A"]
+    assert [i.score for i in evidence.chunks] == [0.7, 0.3]  # each chunk keeps its higher score
+    assert evidence.strength == S.strong
+
+
+async def test_ac_ret_07_strong_first_search_means_no_second_search():
+    store = FakeStore([chunk("A")])
+    reranker = FakeReranker([0.9])
+    await gather_evidence("rewrite", store, reranker, also="own words")
+    assert store.queries == ["rewrite"]
+
+
+async def test_ac_ret_08_scores_of_different_kinds_are_not_mixed():
+    store = FakeStore([chunk("A", cosine=0.2)])
+    reranker = FakeReranker()
+    reranker.per_call = [[0.3], None]  # first search reranked, second fell back to cosine
+    evidence = await gather_evidence("rewrite", store, reranker, also="own words")
+    assert evidence.score_kind == "rerank" and evidence.top_score == 0.3

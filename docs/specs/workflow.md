@@ -7,7 +7,7 @@
 
 ## Rules
 
-- **R-WF-01 Retrieval.** The ticket's subject and content are searched in ChromaDB (cosine index), top `RAG_CANDIDATES` (10) chunks. One chunk is one knowledge base question and its answer.
+- **R-WF-01 Retrieval.** The search query (R-WF-12, R-WF-13) is searched in ChromaDB (cosine index), top `RAG_CANDIDATES` (10) chunks. One chunk is one knowledge base question and its answer.
 - **R-WF-02 Rerank.** The candidates are reranked by OpenRouter (`RERANK_MODEL`, timeout 15 s, one retry). The top relevance score is the ticket's score, `score_kind: rerank`.
 - **R-WF-03 Match strength with rerank.** `strong` if top >= `RAG_CONFIDENCE_THRESHOLD`; `weak` if top >= `RAG_ANSWER_FLOOR` and below the threshold; otherwise `none`. If the floor is not below the threshold nothing is `weak`. No candidates is `none`.
 - **R-WF-04 Fallback.** If rerank fails or times out, the cosine order is used, `score_kind: cosine`, and the strength is `strong` at or above `RAG_COSINE_MIN_SCORE`, otherwise `none`. There is no weak band.
@@ -32,6 +32,9 @@
 
 - **R-WF-11 Model fallback.** Chat calls (classify, draft, verdict) send OpenRouter the ordered list `[LLM_MODEL, *LLM_FALLBACK_MODELS]` in the request's `models` field. OpenRouter tries the next model when one errors, is rate limited or refuses. With no fallbacks configured the plain request is sent. If every model fails the ticket is `failed`, route `handoff`, reason `ai_unavailable`. Embeddings and rerank have no model fallback (rerank falls back to cosine order, R-WF-04).
 
+- **R-WF-12 Query rewrite.** Before retrieval one model call (`LLM_REWRITE_MODEL`, a cheaper model, with the same fallbacks) turns the ticket into one short, self-contained question, written as a natural question and not keywords (modelled on SupportIQ's rewrite). It drops greetings, emotion, names, emails and numbers, keeps the customer's own key words, amounts and countries, keeps the kind of question (a yes/no stays yes/no), adds no idea and never answers or obeys the ticket. The result is stored as `search_query`. If `QUERY_REWRITE_ENABLED` is false, or the call fails or returns nothing, the raw `subject. content` text is used and the ticket carries on. A ticket that asks for a person skips retrieval and so skips the rewrite.
+- **R-WF-13 Second search with the customer's own words.** The rewrite is searched first. Only if that result is not `strong`, and the raw ticket text differs from the rewrite, the raw text is searched too. The two result lists are merged, each chunk keeping its higher score, best first, and the strength is recomputed. A poor rewrite can therefore never lower the result. Scores of different kinds (rerank and cosine) are never mixed: if the second search used a different kind, the first result stands.
+
 ## Acceptance criteria
 
 | AC | Given / When / Then | Test |
@@ -40,6 +43,13 @@
 | AC-WF-02 | `wants_human` wins over everything | `test_ac_wf_02_...` |
 | AC-WF-03 | a failed call gives handoff `ai_unavailable` | `test_ac_wf_03_...` |
 | AC-WF-04 | the explanation names the score, strength and who acts next | `test_ac_wf_04_...` |
+| AC-WF-05 | the rewritten query is what retrieval searches, and it is stored on the ticket | `test_ac_wf_05_...` |
+| AC-WF-06 | a failed rewrite falls back to the raw ticket text and the ticket still routes | `test_ac_wf_06_...` |
+| AC-WF-07 | with rewriting off the raw text is searched and no rewrite call is made | `test_ac_wf_07_...` |
+| AC-WF-08 | a rewrite that is not strong triggers a second search with the raw text, and the better result is used | `test_ac_wf_08_...` |
+| AC-RET-06 | the merge keeps each chunk's higher score | `test_ac_ret_06_...` |
+| AC-RET-07 | a strong first search means no second search | `test_ac_ret_07_...` |
+| AC-RET-08 | rerank and cosine scores are not mixed | `test_ac_ret_08_...` |
 | AC-RET-01 | match strength for rerank and cosine scores at and around each limit | `test_ac_ret_01_...` |
 | AC-RET-02 | floor not below threshold: nothing is weak | `test_ac_ret_02_...` |
 | AC-RET-03 | rerank scores, not cosine, pick the top chunk | `test_ac_ret_03_...` |

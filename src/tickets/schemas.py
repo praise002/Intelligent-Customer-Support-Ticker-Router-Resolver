@@ -58,6 +58,7 @@ class TicketOut(BaseModel):
     top_score: float | None = None
     score_kind: str | None = None
     verdict: Verdict | None = None
+    search_query: str | None = None
     sources: list[SourceOut] | None = None
     draft_response: str | None = None
     blocked_category: str | None = None

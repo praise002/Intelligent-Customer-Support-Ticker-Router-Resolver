@@ -189,3 +189,45 @@ async def test_ac_tkt_14_only_one_task_can_hold_a_ticket(client, queued, fake_ll
         )
         await session.commit()
     assert await pipeline.classify(ticket_id, claimer="task-b") is not None  # idle holder replaced
+
+
+REWRITTEN = "What is the fee to withdraw 250,000 naira to a Nigerian bank?"
+RAW = f"{TICKET['subject']}. {TICKET['content']}"
+
+
+async def test_ac_wf_05_rewritten_query_is_searched_and_stored(client, queued, fake_store, fake_reranker):
+    fake_store.chunks = [chunk()]
+    fake_reranker.scores = [0.9]
+    data = await route_one(client, queued)
+    assert fake_store.queries == [REWRITTEN]  # strong on the first search, so no second search
+    assert data["search_query"] == REWRITTEN
+
+
+async def test_ac_wf_06_failed_rewrite_falls_back_to_raw_text(client, queued, fake_store, fake_reranker, fake_llm):
+    fake_store.chunks = [chunk()]
+    fake_reranker.scores = [0.9]
+    fake_llm.fail_rewrite = True
+    data = await route_one(client, queued)
+    assert fake_store.queries == [RAW]
+    assert data["status"] == "completed" and data["route"] == "reply"
+
+
+async def test_ac_wf_07_rewrite_can_be_turned_off(client, queued, fake_store, fake_reranker, fake_llm, monkeypatch):
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "QUERY_REWRITE_ENABLED", False)
+    fake_store.chunks = [chunk()]
+    fake_reranker.scores = [0.9]
+    await route_one(client, queued)
+    assert "rewrite" not in fake_llm.calls
+    assert fake_store.queries == [RAW]
+
+
+async def test_ac_wf_08_customers_own_words_are_searched_when_the_rewrite_is_not_strong(
+    client, queued, fake_store, fake_reranker
+):
+    fake_store.chunks = [chunk()]
+    fake_reranker.per_call = [[0.3], [0.8]]  # the rewrite is weak, the customer's own words are strong
+    data = await route_one(client, queued)
+    assert fake_store.queries == [REWRITTEN, RAW]
+    assert data["match_strength"] == "strong" and data["route"] == "reply"

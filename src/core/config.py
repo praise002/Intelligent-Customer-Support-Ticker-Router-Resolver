@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     CHROMA_DIR: str = "data/chroma"
     KB_PATH: str = "data/kb/tidepay-faq.md"
     RAG_CANDIDATES: int = 10
+    # One extra, cheap model call turns the ticket into a search question before retrieval.
+    QUERY_REWRITE_ENABLED: bool = True
+    LLM_REWRITE_MODEL: str = "google/gemini-2.5-flash-lite"
     RAG_SOURCES_SHOWN: int = 3
     # Calibrated with scripts/calibrate.py. Rerank scores:
     RAG_CONFIDENCE_THRESHOLD: float = 0.5

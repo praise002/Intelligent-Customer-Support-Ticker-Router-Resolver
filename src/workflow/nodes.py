@@ -1,6 +1,7 @@
 import logging
 
 from src.ai.groundedness import check_groundedness
+from src.ai.query_rewrite import build_search_query, raw_query, same_query
 from src.ai.prompts.answer import build_answer_messages
 from src.ai.retrieval import gather_evidence
 from src.core.config import settings
@@ -17,14 +18,19 @@ SNIPPET_CHARS = 240
 def make_nodes(deps: Deps):
     async def retrieve(state: TicketState) -> TicketState:
         try:
-            query = f"{state['subject']}. {state['description']}"
-            evidence = await gather_evidence(query, deps.store, deps.reranker)
+            query = await build_search_query(
+                deps.rewrite_llm or deps.llm, state["subject"], state["description"]
+            )
+            raw = raw_query(state["subject"], state["description"])
+            also = None if same_query(query, raw) else raw
+            evidence = await gather_evidence(query, deps.store, deps.reranker, also=also)
         except Exception as exc:
             logger.exception("retrieval failed")
             return {"failed": True, "error": type(exc).__name__, "strength": MatchStrength.none}
 
         shown = evidence.chunks[: settings.RAG_SOURCES_SHOWN]
         return {
+            "search_query": query,
             "top_score": evidence.top_score,
             "score_kind": evidence.score_kind,
             "strength": evidence.strength,

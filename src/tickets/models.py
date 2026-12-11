@@ -24,6 +24,7 @@ class Ticket(SQLModel, table=True):
     score_kind: str | None = Field(default=None, sa_column=Column(String))
     verdict: str | None = Field(default=None, sa_column=Column(String))
     sources: list | None = Field(default=None, sa_column=Column(JSON))
+    search_query: str | None = None
     draft_response: str | None = None
 
     blocked_reason: str | None = None

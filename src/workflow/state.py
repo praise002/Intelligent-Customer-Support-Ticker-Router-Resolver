@@ -8,6 +8,7 @@ class TicketState(TypedDict, total=False):
     description: str
     wants_human: bool
 
+    search_query: str
     sources: list[dict]
     source_texts: list[str]
     top_score: float | None

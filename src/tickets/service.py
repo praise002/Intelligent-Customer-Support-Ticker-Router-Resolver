@@ -79,6 +79,7 @@ async def save_routing_result(ticket_id: uuid.UUID, state: dict, session: AsyncS
     ticket.top_score = state.get("top_score")
     ticket.score_kind = state.get("score_kind")
     ticket.verdict = verdict.value if verdict else None
+    ticket.search_query = state.get("search_query")
     ticket.sources = state.get("sources")
     ticket.draft_response = state.get("draft")
     ticket.error = state.get("error")

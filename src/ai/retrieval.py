@@ -39,7 +39,7 @@ def match_strength(
     return MatchStrength.none
 
 
-async def gather_evidence(query: str, store: VectorStore, reranker: Reranker) -> Evidence:
+async def _search(query: str, store: VectorStore, reranker: Reranker) -> Evidence:
     candidates = store.search(query, settings.RAG_CANDIDATES)
     if not candidates:
         return Evidence([], None, "none", MatchStrength.none)
@@ -62,3 +62,35 @@ async def gather_evidence(query: str, store: VectorStore, reranker: Reranker) ->
         cosine_min=settings.RAG_COSINE_MIN_SCORE,
     )
     return Evidence(scored, top, kind, strength)
+
+
+def _merge(first: Evidence, second: Evidence) -> Evidence:
+    """Keep each chunk's higher score, best first. Scores of different kinds are never mixed."""
+    if second.score_kind != first.score_kind or not second.chunks:
+        return first
+    best: dict[str, ScoredChunk] = {}
+    for item in [*first.chunks, *second.chunks]:
+        key = item.chunk.title
+        if key not in best or item.score > best[key].score:
+            best[key] = item
+    merged = sorted(best.values(), key=lambda item: item.score, reverse=True)
+    top = round(merged[0].score, 4)
+    strength = match_strength(
+        top,
+        first.score_kind,
+        threshold=settings.RAG_CONFIDENCE_THRESHOLD,
+        floor=settings.RAG_ANSWER_FLOOR,
+        cosine_min=settings.RAG_COSINE_MIN_SCORE,
+    )
+    return Evidence(merged, top, first.score_kind, strength)
+
+
+async def gather_evidence(
+    query: str, store: VectorStore, reranker: Reranker, also: str | None = None
+) -> Evidence:
+    """Search with `query`. If the result is not strong and `also` (the customer's own words) is
+    given, search that too and merge, so a poor rewrite can never lower the result."""
+    evidence = await _search(query, store, reranker)
+    if also and evidence.strength != MatchStrength.strong:
+        evidence = _merge(evidence, await _search(also, store, reranker))
+    return evidence
