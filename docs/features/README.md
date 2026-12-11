@@ -1,5 +1,7 @@
 # Features
 
+Narrative companion: [01-ticket-routing.md](01-ticket-routing.md) tells the whole story. The table below maps each feature to its spec.
+
 | Feature | What it does | Spec |
 |---|---|---|
 | Ticket intake | Store a ticket, run the input checks, queue it | [tickets](../specs/tickets.md) |
