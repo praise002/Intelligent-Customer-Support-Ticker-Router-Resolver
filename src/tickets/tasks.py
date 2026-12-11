@@ -38,12 +38,13 @@ class TicketTask(Task):
 @celery_app.task(
     name="tasks.classify_ticket",
     base=TicketTask,
+    bind=True,
     max_retries=3,
     autoretry_for=(Exception,),
     retry_backoff=True,
 )
-def classify_ticket_task(ticket_id: str) -> None:
-    weight = run_async(pipeline.classify(ticket_id))
+def classify_ticket_task(self, ticket_id: str) -> None:
+    weight = run_async(pipeline.classify(ticket_id, claimer=self.request.id))
     if weight is None:
         return
     process_ticket_task.apply_async(args=[ticket_id], queue="processing", priority=weight)

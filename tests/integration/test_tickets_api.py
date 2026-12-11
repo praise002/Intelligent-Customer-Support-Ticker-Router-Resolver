@@ -161,3 +161,31 @@ async def test_ac_tkt_13_classify_skips_a_finished_ticket(client, queued, fake_s
     fake_llm.calls.clear()
     assert await pipeline.classify(data["id"]) is None
     assert fake_llm.calls == []
+
+
+async def test_ac_tkt_14_only_one_task_can_hold_a_ticket(client, queued, fake_llm):
+    from datetime import datetime, timedelta, timezone
+    from uuid import UUID
+
+    from sqlalchemy import update
+
+    from src.db.session import session_scope
+    from src.tickets.models import Ticket
+
+    created = await client.post("/tickets", json=TICKET)
+    ticket_id = created.json()["data"]["id"]
+
+    assert await pipeline.classify(ticket_id, claimer="task-a") is not None
+    fake_llm.calls.clear()
+    assert await pipeline.classify(ticket_id, claimer="task-b") is None  # different task, active holder
+    assert fake_llm.calls == []
+    assert await pipeline.classify(ticket_id, claimer="task-a") is not None  # a retry of the holder
+
+    async with session_scope() as session:
+        await session.execute(
+            update(Ticket)
+            .where(Ticket.id == UUID(ticket_id))
+            .values(updated_at=datetime.now(timezone.utc) - timedelta(minutes=45))
+        )
+        await session.commit()
+    assert await pipeline.classify(ticket_id, claimer="task-b") is not None  # idle holder replaced

@@ -48,15 +48,15 @@ async def list_tickets(
     return await repository.list_page(route, status, limit, offset, session)
 
 
-async def start_processing(ticket_id: uuid.UUID, session: AsyncSession) -> bool:
-    """Mark the ticket as picked up by a worker. False if it is already finished, so a
-    duplicate message (for example from recovery) does no second round of model calls."""
-    ticket = await get_ticket(ticket_id, session)
-    if ticket.status not in (Status.pending.value, Status.processing.value):
-        return False
-    ticket.status = Status.processing.value
+async def start_processing(ticket_id: uuid.UUID, claimer: str, session: AsyncSession) -> bool:
+    """Claim the ticket for one worker task and mark it `processing`. False if it is already
+    finished or another task is actively working on it, so a duplicate message does no second
+    round of model calls."""
+    await get_ticket(ticket_id, session)
+    idle_since = datetime.now(timezone.utc) - timedelta(minutes=STUCK_AFTER_MINUTES)
+    claimed = await repository.claim(ticket_id, claimer, idle_since, session)
     await session.commit()
-    return True
+    return claimed
 
 
 async def save_classification(

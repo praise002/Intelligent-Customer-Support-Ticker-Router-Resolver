@@ -29,6 +29,7 @@ class Ticket(SQLModel, table=True):
     blocked_reason: str | None = None
     blocked_category: str | None = None
     error: str | None = None
+    claimed_by: str | None = Field(default=None, sa_column=Column(String))
 
     created_at: datetime | None = Field(
         default=None,

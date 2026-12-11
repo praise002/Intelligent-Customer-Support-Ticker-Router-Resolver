@@ -15,7 +15,7 @@
 - **R-TKT-06** After 3 retries a failed task sets `status: failed`, `route: handoff`, `reason: ai_unavailable` and stores the exception class name.
 - **R-TKT-03a** Statuses: `pending` (stored and queued, no worker yet), `processing` (a worker has picked it up, set when classification starts), `completed`, `failed`, `blocked`. A ticket is `processing` while classification, retrieval, drafting and the verdict run.
 - **R-TKT-07** `recover_pending_tickets` runs every 30 minutes and re-queues tickets that are `pending` or `processing` and have had no update for over 30 minutes (measured from `updated_at`, not from creation). A ticket a worker is actively handling is not touched.
-- **R-TKT-07a** The classification task does nothing for a ticket that is already `completed`, `failed` or `blocked`, so a duplicate message makes no model calls.
+- **R-TKT-07a** The classification task claims the ticket with one atomic update that records its Celery task id in `claimed_by`. It does nothing, and makes no model calls, if the ticket is already `completed`, `failed` or `blocked`, or if a different task holds it and has updated it within the last 30 minutes. A retry of the same task (same task id) is allowed back in. A holder idle for over 30 minutes can be taken over.
 - **R-TKT-08** `GET /tickets/{id}` returns the ticket, including `explanation`, one sentence built from the route, reason, strength and score. Unknown id: 404.
 - **R-TKT-09** `GET /tickets` is newest first with `route`, `status`, `limit` (1 to 100) and `offset`, and returns `meta.total`.
 - **R-TKT-10** Success shape `{status, message, data}`; errors `{status: "failure", message, err_code}`; validation errors are 422 in the same shape.
@@ -37,4 +37,5 @@
 | AC-TKT-11 | a worker starting a ticket sets `processing`; finishing sets `completed` | `test_ac_tkt_11_...` |
 | AC-TKT-12 | recovery returns `pending` and `processing` tickets idle over 30 minutes, and skips recent and finished ones | `test_ac_tkt_12_...` |
 | AC-TKT-13 | classifying an already completed ticket is skipped and calls no model | `test_ac_tkt_13_...` |
+| AC-TKT-14 | a second task cannot claim a ticket a first task holds, the first task (a retry) can, and a holder idle for 30 minutes can be taken over | `test_ac_tkt_14_...` |
 | AC-TKT-10 | list filtered by route returns only that route, with totals | `test_ac_tkt_10_...` |

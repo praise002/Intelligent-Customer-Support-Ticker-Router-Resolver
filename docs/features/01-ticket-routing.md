@@ -100,7 +100,7 @@ A ticket that lands on `review` has the same shape, with `route: "review"`, a `r
 | `failed` | Retries ran out. Route `handoff`, reason `ai_unavailable` |
 | `blocked` | The input checks rejected it. It was never queued |
 
-The recovery job runs every 30 minutes. It re-queues a ticket only if it is still `pending` or `processing` and has had **no update for 30 minutes**, so a ticket a worker is handling right now is left alone. If a duplicate message does arrive for a finished ticket, the classify task sees `completed`, skips it and makes no model calls. Early on, tickets stayed `pending` during processing and the recovery job measured age from creation, so a slow or backed-up ticket could have been processed twice. That is fixed (`AC-TKT-11` to `AC-TKT-13`).
+The recovery job runs every 30 minutes. It re-queues a ticket only if it is still `pending` or `processing` and has had **no update for 30 minutes**, so a ticket a worker is handling right now is left alone. A worker claims a ticket with one atomic database update that stores its Celery task id in `claimed_by`. If a duplicate message arrives, either for a finished ticket or for one another task is working on, the second task is refused and makes no model calls. A retry of the same task keeps its task id, so it is let back in. A holder that has been idle for 30 minutes can be replaced. Early on, tickets stayed `pending` during processing and the recovery job measured age from creation, so a slow or backed-up ticket could have been processed twice. That is fixed (`AC-TKT-11` to `AC-TKT-14`).
 
 ## Model fallback
 
@@ -137,7 +137,7 @@ LLM_FALLBACK_MODELS=anthropic/claude-haiku-4.5,google/gemini-2.5-flash-lite
 | Model fallback | `src/providers/llm.py` (`model_chain`) |
 | Test KB (38 articles) and 18 cases | `data/kb/tidepay-faq.md`, `tests/fixtures/kb_cases.json` |
 | Ingest, calibrate, demo scripts | `scripts/` |
-| Tests (69, no network, no keys) | `tests/` |
+| Tests (70, no network, no keys) | `tests/` |
 
 ## Not done
 

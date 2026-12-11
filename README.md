@@ -75,7 +75,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-69 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 18 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
+70 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 18 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
 
 ## Project layout
 

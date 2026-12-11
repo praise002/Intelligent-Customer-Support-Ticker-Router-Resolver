@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.tickets.models import Ticket
@@ -30,6 +30,28 @@ async def list_page(
         select(Ticket).where(*filters).order_by(Ticket.created_at.desc()).limit(limit).offset(offset)
     )
     return list(rows), int(total or 0)
+
+
+async def claim(
+    ticket_id: uuid.UUID, claimer: str, idle_since: datetime, session: AsyncSession
+) -> bool:
+    """Atomically take a ticket for one worker task. One UPDATE, so two workers cannot both win.
+
+    Allowed when the ticket is `pending`, when this same task already holds it (a Celery
+    retry keeps its task id), or when the holder has been idle since `idle_since`."""
+    result = await session.execute(
+        update(Ticket)
+        .where(
+            Ticket.id == ticket_id,
+            or_(
+                Ticket.status == "pending",
+                (Ticket.status == "processing") & (Ticket.claimed_by == claimer),
+                (Ticket.status == "processing") & (Ticket.updated_at < idle_since),
+            ),
+        )
+        .values(status="processing", claimed_by=claimer)
+    )
+    return result.rowcount == 1
 
 
 async def stuck_unfinished(idle_since: datetime, session: AsyncSession) -> list[Ticket]:
