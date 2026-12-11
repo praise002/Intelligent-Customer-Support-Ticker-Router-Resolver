@@ -1,0 +1,35 @@
+# Tickets
+
+| | |
+|---|---|
+| **Status** | As built, 2026-12-11 |
+| **Code** | `src/tickets/`, `src/core/` |
+
+## Rules
+
+- **R-TKT-01** `POST /api/v1/tickets` takes `subject` (3 to 200 chars), `content` (10 to 5000), `email`, optional `name`. It stores the ticket and returns 201 with `status: pending`. It does not route the ticket.
+- **R-TKT-02** The input checks (guardrails spec) run first. An unsafe ticket is stored with `status: blocked`, `route: blocked` and its category, is not queued, and still returns 201.
+- **R-TKT-03** A safe ticket is queued on the `classification` queue after the commit.
+- **R-TKT-04** The classification task stores `issue_type`, `priority` and `wants_human`, then queues `process_ticket` on the `processing` queue with a priority weight: high 10, medium 5, low 1.
+- **R-TKT-05** The processing task runs the workflow and stores `route`, `reason`, `match_strength`, `top_score`, `score_kind`, `verdict`, `sources` (top 3), `draft_response`, and sets `status: completed`.
+- **R-TKT-06** After 3 retries a failed task sets `status: failed`, `route: handoff`, `reason: ai_unavailable` and stores the exception class name.
+- **R-TKT-07** `recover_pending_tickets` runs every 30 minutes and re-queues tickets that have been `pending` for over 30 minutes.
+- **R-TKT-08** `GET /tickets/{id}` returns the ticket, including `explanation`, one sentence built from the route, reason, strength and score. Unknown id: 404.
+- **R-TKT-09** `GET /tickets` is newest first with `route`, `status`, `limit` (1 to 100) and `offset`, and returns `meta.total`.
+- **R-TKT-10** Success shape `{status, message, data}`; errors `{status: "failure", message, err_code}`; validation errors are 422 in the same shape.
+- **R-TKT-11** Ticket text and emails are never logged.
+
+## Acceptance criteria
+
+| AC | Given / When / Then | Test |
+|---|---|---|
+| AC-TKT-01 | strong match, clean verdict -> route `reply`, no reason, sources and draft stored, explanation says grounded | `test_ac_tkt_01_...` |
+| AC-TKT-02 | weak match, clean verdict -> `review`, reason `weak_match` | `test_ac_tkt_02_...` |
+| AC-TKT-03 | no match -> `handoff`, `no_match`, no draft, the answer model is not called | `test_ac_tkt_03_...` |
+| AC-TKT-04 | fabricated verdict -> `handoff`, `fabrication`, draft kept | `test_ac_tkt_04_...` |
+| AC-TKT-05 | customer asks for a person -> `handoff`, `human_requested`, retrieval skipped | `test_ac_tkt_05_...` |
+| AC-TKT-06 | the answer call fails -> `handoff`, `ai_unavailable` | `test_ac_tkt_06_...` |
+| AC-TKT-07 | injection text -> `blocked`, category `injection`, nothing queued | `test_ac_tkt_07_...` |
+| AC-TKT-08 | unknown id -> 404 failure shape | `test_ac_tkt_08_...` |
+| AC-TKT-09 | invalid body -> 422 failure shape | `test_ac_tkt_09_...` |
+| AC-TKT-10 | list filtered by route returns only that route, with totals | `test_ac_tkt_10_...` |

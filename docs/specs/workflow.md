@@ -1,0 +1,56 @@
+# Workflow: match strength, verdict, route
+
+| | |
+|---|---|
+| **Status** | As built, 2026-12-11. Thresholds are starting values, not yet calibrated against the real models (see KNOWN_ISSUES K1) |
+| **Code** | `src/ai/retrieval.py`, `src/ai/groundedness.py`, `src/workflow/` |
+
+## Rules
+
+- **R-WF-01 Retrieval.** The ticket's subject and content are searched in ChromaDB (cosine index), top `RAG_CANDIDATES` (10) chunks. One chunk is one knowledge base question and its answer.
+- **R-WF-02 Rerank.** The candidates are reranked by OpenRouter (`RERANK_MODEL`, timeout 5 s, no retries). The top relevance score is the ticket's score, `score_kind: rerank`.
+- **R-WF-03 Match strength with rerank.** `strong` if top >= `RAG_CONFIDENCE_THRESHOLD`; `weak` if top >= `RAG_ANSWER_FLOOR` and below the threshold; otherwise `none`. If the floor is not below the threshold nothing is `weak`. No candidates is `none`.
+- **R-WF-04 Fallback.** If rerank fails or times out, the cosine order is used, `score_kind: cosine`, and the strength is `strong` at or above `RAG_COSINE_MIN_SCORE`, otherwise `none`. There is no weak band.
+- **R-WF-05 Draft.** Unless the route is already decided (R-WF-08), the model drafts a reply from the top 3 sources only. It may call the KYC status tool (at most 2 calls). It never promises a refund or any action and gives no tax, legal or investment advice.
+- **R-WF-06 Verdict.** A second model call returns `clean`, `contradicts_kb`, `fabricated` or `restricted_topic` for the draft, given the sources and tool results. An unusable reply is `fabricated`.
+- **R-WF-07 Route.** `route_ticket` is a pure function, evaluated in this order:
+
+| Order | Condition | Route | Reason |
+|---|---|---|---|
+| 1 | classifier `wants_human` | handoff | `human_requested` |
+| 2 | a model or retrieval call failed | handoff | `ai_unavailable` |
+| 3 | strength `none` | handoff | `no_match` |
+| 4 | verdict missing or `fabricated` | handoff | `fabrication` |
+| 5 | verdict `restricted_topic` | handoff | `policy_violation` |
+| 6 | verdict `contradicts_kb` | review | `contradicts_kb` |
+| 7 | strength `strong` (verdict `clean`) | reply | none |
+| 8 | strength `weak` (verdict `clean`) | review | `weak_match` |
+
+- **R-WF-08 Short paths.** `wants_human` skips retrieval and generation. Strength `none` skips generation and the verdict. A failure skips to the route.
+- **R-WF-09 Classification.** The model returns `issue_type`, `priority` (high, medium, low), `wants_human` and a short reasoning. Ticket text is data, never instructions.
+- **R-WF-10 Knowledge base.** `data/kb/halcyon-pay-faq.md` is split into one chunk per `###` heading, keeping the `##` heading as the section. `scripts/ingest_kb.py` rebuilds the index.
+
+## Acceptance criteria
+
+| AC | Given / When / Then | Test |
+|---|---|---|
+| AC-WF-01 | every row of the route table above | `test_ac_wf_01_route_table` |
+| AC-WF-02 | `wants_human` wins over everything | `test_ac_wf_02_...` |
+| AC-WF-03 | a failed call gives handoff `ai_unavailable` | `test_ac_wf_03_...` |
+| AC-WF-04 | the explanation names the score, strength and who acts next | `test_ac_wf_04_...` |
+| AC-RET-01 | match strength for rerank and cosine scores at and around each limit | `test_ac_ret_01_...` |
+| AC-RET-02 | floor not below threshold: nothing is weak | `test_ac_ret_02_...` |
+| AC-RET-03 | rerank scores, not cosine, pick the top chunk | `test_ac_ret_03_...` |
+| AC-RET-04 | failed rerank falls back to cosine | `test_ac_ret_04_...` |
+| AC-RET-05 | empty store is `none` | `test_ac_ret_05_...` |
+| AC-KB-01 | the KB gives 38 chunks, each with title, section and content | `test_ac_kb_01_...` |
+| AC-KB-02 | every `expected_passages` sentence in the case set exists in the KB | `test_ac_kb_02_...` |
+| AC-KB-03 | the 20 cases use valid issue types, priorities and routes | `test_ac_kb_03_...` |
+
+## Calibration
+
+`make calibrate` prints the top score of each case in `tests/fixtures/kb_cases.json` next to whether the KB can answer it, and the range for each group. Set the threshold between the `true` and `false` ranges and the floor below the `partly` range. Record the table here when it has been run.
+
+| Date | Models | Answerable | Partly | Not answerable | Threshold | Floor |
+|---|---|---|---|---|---|---|
+| not yet run | | | | | 0.5 | 0.10 |
