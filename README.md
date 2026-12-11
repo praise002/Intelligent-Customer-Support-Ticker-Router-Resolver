@@ -1,283 +1,96 @@
-# Intelligent Customer Support Ticket Router & Resolver
+# Support Ticket Router
 
-An advanced AI-powered customer support system that automatically classifies, resolves, and routes support tickets using multi-signal confidence scoring and LangGraph workflows.
+Submit a support ticket. A background worker classifies it, searches a knowledge base, drafts an answer, checks the draft against the sources, and routes the ticket to one of three outcomes with a named reason:
 
-> Intelligent ticket classification, routing, and auto-resolution system for Raenest 
+| Route | Meaning |
+|---|---|
+| `reply` | The answer is grounded in the knowledge base and can go to the customer as written |
+| `review` | An answer exists, but a person checks the draft before it is sent |
+| `handoff` | The system should not answer. A person takes the ticket |
+| `blocked` | Rejected by the input checks before any model call (not a routing choice) |
 
-[![Demo Video](https://img.shields.io/badge/Demo-Watch%20Video-red)](https://drive.google.com/drive/folders/1DToVZn78bmB4GmG1them9CpMtOZdW1Wc)
+The demo knowledge base is **Halcyon Pay**, a made-up cross-border payments app. It has known answers, known gaps and one restricted topic, so every test ticket has a right route. FastAPI, Celery, Postgres, ChromaDB, LangGraph, and OpenRouter for chat, embeddings and rerank.
 
----
-
-## 🎯 The Problem
-
-Customer support teams are overwhelmed with tickets that could be automatically resolved or properly routed, leading to slow response times and poor customer satisfaction.
-
-The solution is an AI agent that analyzes incoming support tickets, extracts key information, checks a knowledge base, and either resolves the ticket automatically or routes it to the appropriate specialist with context.
-
----
-
-## ✨ The Solution
-
-An **AI-powered ticket routing system** that:
-
-✅ **Auto-classifies** tickets by type (KYC, cards, transfers, integrations)  
-✅ **Assesses urgency** (high, medium, low priority)  
-✅ **Generates responses** using RAG (Retrieval-Augmented Generation)  
-✅ **Routes intelligently** based on confidence:
-   - 🟢 **High confidence (>85%):** Auto-resolve → Send to customer
-   - 🟡 **Medium (60-85%):** Human review → Assign to team with AI draft
-   - 🔴 **Low (<60%):** Escalate → Alert specialist team
-
----
-
-## 🎬 Demo
-
-**Watch the system in action:**
-
-[▶️ **Demo Video**](https://drive.google.com/drive/folders/1DToVZn78bmB4GmG1them9CpMtOZdW1Wc)
-
-**What you'll see:**
-1. Customer submits ticket via web form
-2. Ticket appears in Zendesk
-3. AI classifies and processes
-4. Response generated and routed
-
-
-## Case Study
-
-For a more detailed explanation of the case study, please see the [Case Study](case-study.md) document.
-
----
-
-## 🏗️ Architecture
-
-For a more detailed explanation of the system architecture, please see the [System Design](system-design.md) document.
+## How a ticket is routed
 
 ```
-Customer Ticket(webhook triggered when email received or web form submission)
-      ↓
-   Zendesk
-      ↓
-  FastAPI → Input Guardrails (block spam/injection)
-      ↓
-  Celery Queue (priority-based)
-      ↓
-  ┌─────────────────────────┐
-  │  LangGraph Workflow     │
-  │  1. Classify (LLM)      │
-  │  2. RAG (ChromaDB)      │
-  │  3. Generate Response   │
-  │  4. Calculate Confidence│
-  │  5. Route Decision      │
-  └─────────────────────────┘
-      ↓
-  ┌─────────┬──────────┬──────────┐
-  │         │          │          │
-Auto-Resolve Human-Review Escalate
-(by issue type)
-                            ↓
-                       cards   → #cards-team
-                       integration → #integration-team
-                       security   → #security-team
-                       support   → #support-team
-                       transfer   → #transfer-team
-                       verification → #verification-team
+POST /api/v1/tickets
+   |  input checks (injection, jailbreak, spam)  -- unsafe --> stored as blocked, never queued
+   v  safe: stored as pending, queued
+Celery worker: classify          issue type, priority, wants_human          (queue: classification)
+Celery worker: workflow          (queue: processing, priority queue: high first)
+   1. retrieve    ChromaDB top 10 chunks
+   2. rerank      OpenRouter rerank -> top score -> match strength: strong | weak | none
+   3. generate    LLM drafts an answer from the sources (KYC status tool when needed)
+   4. check       LLM verdict on the draft: clean | contradicts_kb | fabricated | restricted_topic
+   5. route       pure function, no LLM
+GET /api/v1/tickets/{id}         route, reason, strength, score, verdict, sources, draft
 ```
 
-**Tech Stack:**
-| Component | Technology |
-|-----------|------------|
-| Backend API | FastAPI |
-| Frontend | React |
-| AI Orchestration | LangChain + LangGraph |
-| Vector Database | ChromaDB |
-| Relational Database | PostgreSQL |
-| Queue | Redis |
-| Text Classifier | facebook/bart-large-mnli (zero-shot) |
-| Ticket Ingestion | Zendesk Webhooks & Create ticket endpoint |
-| Escalation Notifications | Zendesk & Email |
-| Guardrails | Input validation, prompt injection detection(guardrailsai) |
-| LLM | NVIDIA llama, Groq |
+The route is a pure function of **match strength** and the **verdict**:
 
+| Route | When | Reason stored |
+|---|---|---|
+| `reply` | strong match and `clean` | none |
+| `review` | weak match and `clean`; or `contradicts_kb` | `weak_match`, `contradicts_kb` |
+| `handoff` | no match; `fabricated`; `restricted_topic`; the customer asks for a person; a model call failed | `no_match`, `fabrication`, `policy_violation`, `human_requested`, `ai_unavailable` |
 
----
+There is no blended confidence number and no model self-score. The strength comes from rerank scores measured against answerable and unanswerable tickets, and every decision has a reason. Details: [docs/specs/workflow.md](docs/specs/workflow.md), flow and layering: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## 📊 Key Features
+## Endpoints
 
-### 1️⃣ **Intelligent Classification**
-- 7 issue types: KYC, Cards, Transfers, Integrations, Fees, Account Access, General
-- 3 urgency levels: High, Medium, Low
-- LLM-powered understanding of context
+All under `/api/v1`. Interactive docs at `/api/v1/docs`.
 
-### 2️⃣ **RAG-Powered Responses**
-- Knowledge base: Raenest help center documentation
-- Vector search with ChromaDB
-- Context-aware answer generation
+| Endpoint | What it does |
+|---|---|
+| `POST /tickets` | Submit a ticket. Returns the id at once with `status: pending` (or `blocked`) |
+| `GET /tickets/{id}` | One ticket. Routing fields fill in when the worker finishes |
+| `GET /tickets` | List, newest first. Filters: `route`, `status`, `limit`, `offset` |
+| `GET /health` | API, database, Redis and the number of knowledge base chunks |
 
-### 3️⃣ **Confidence-Based Routing**
-```
-Confidence = 0.4×RAG_score + 0.3×Semantic_similarity + 0.3×LLM_confidence
+Responses use `{status, message, data}`; errors use `{status: "failure", message, err_code}`.
 
->85%: Auto-resolve (instant customer reply)
-60-85%: Human review (AI draft for agent)
-<60%: Escalate (specialist team + Slack alert)
-```
+## Run it
 
-### 4️⃣ **Security: Input Guardrails**
-- Blocks prompt injection attempts
-- Filters toxic/abusive language
-- Spam detection
-- Jailbreak prevention
-
-### 5️⃣ **Security: Input Guardrails**
-- State machine for reliable ticket processing
-
----
-
-## 🎯 Impact Metrics (Projected)
-
-| Metric | Actual | Target |
-|--------|--------|-------------------|
-| **Auto-resolution rate** | 0% | 60-70% |
-| **Average response time** | 5 minutes - 24 hours | 5 minutes - 24 hours |
-| **Customer satisfaction** | In progress ⭐ | 4.5/5 ⭐ (target) |
-| **Agent efficiency** | 50+ tickets/day | 50+ tickets/day |
-
----
-
-## 📸 Screenshots
-
-### Ticket Submission Form
-![Web Form](static/get_help.png)
-
-### Zendesk Integration
-![Actions UI](static/actions.png)
-![Ticket UI 1](static/escalation.png)
-![Ticket UI 2](static/human_review.png)
-![Group UI](static/groups.png)
-![Notifications UI](static/notifications.png)
-![Webhooks UI](static/webhooks.png)
-
-### Comparing Raenest Help vs AI response
-![Zendesk Help](static/raenest.png)
-![AI response](static/human_review.png)
-
----
-
-## What's Working
-
-✅ Web form → Zendesk ticket creation  
-✅ Webhook integration  
-✅ Input guardrails (security filters)  
-✅ LLM classification  
-✅ RAG knowledge retrieval  
-✅ Confidence scoring  
-✅ Routing to different queues  
-
----
-
-## 🏗️ In Progress / Future Work
-
-🔨 **Performance optimization:**
-- Lazy loading models (reduce FastAPI startup time)
-- Celery stability improvements
-
-🔨 **Accuracy tuning:**
-- Fine-tune confidence thresholds
-- Expand knowledge base
-- A/B testing routing decisions
-- Implement tool calling e.g KYC pending, Can say “Your KYC is still in review – we’ve escalated it.” No need to guess.
-
-🔨 **Dashboard:**
-- Real-time metrics
-- Auto-resolution success rate
-- Agent performance tracking
-
----
-
-## 💡 Project Highlights
-
-1. **Hybrid AI approach:** LLM classification + RAG retrieval + confidence scoring
-2. **Security-first:** Input guardrails prevent abuse before processing
-3. **Production-ready architecture:** Async processing, priority queues, monitoring
-4. **Context-aware routing:** Not just classification - intelligent decision-making
-
----
-
-## 🛠️ Setup & Installation
-
-### Prerequisites
-- Python 3.12+
-- PostgreSQL
-- Redis
-- Zendesk account
-
-### Quick Start
 ```bash
-# Clone repo
-git clone <repo_url>
-
-cd <dir_name>
-
-# Create virtual env(Linux)
-python3 -m venv .venv
-
-# Create virtual env(Windows)
-.venv\Scripts\activate
-
-# Activate virtualenv
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Setup environment
-cp .env.example .env
-# Add your API keys
-
-# Run migration
-alembic upgrade head
-
-# Start FastAPI
-uvicorn src:app --reload
-
-# Start docker
-docker run -d --name redis -p 6379:6379 redis
-
-# Start Celery
-celery -A src.tickets.celery_config.celery_app worker --loglevel=info   -Q classification,processing
+cp .env.example .env          # set OPENROUTER_API_KEY
+make up                       # Postgres, Redis, API, worker, beat
+make ingest                   # index data/kb/halcyon-pay-faq.md into ChromaDB
+make calibrate                # print scores per test ticket and the answerable/unanswerable ranges
+make demo                     # post the 20 test tickets and print the routing table
 ```
 
----
+Open http://localhost:8000/api/v1/docs. `data/kb/halcyon-pay-faq.md` is the knowledge base and `tests/fixtures/kb_cases.json` the 20 test tickets (KB answers, paraphrases, partial answers, questions the KB cannot answer, a restricted topic, a request for a human, the KYC tool, attacks, and a benign control that contains the word "kill").
 
-## Resources
-[Models and Compose](https://docs.docker.com/ai/compose/models-and-compose/)
-[VLLM Docker deployment](https://inference.net/content/vllm-docker-deployment/)
-[Docker Model runner running multiple AI models](https://medium.com/@michael.hannecke/docker-model-runner-running-multiple-ai-models-on-your-device-b9d0aa721487)
-[Docker Hub](https://hub.docker.com/u/ai?page=1&search=vllm)
-[Get started with model runner](https://docs.docker.com/ai/model-runner/get-started/)
-[Ticket Routing - Claude](https://platform.claude.com/docs/en/about-claude/use-case-guides/ticket-routing)
-[Claude models overview](https://www.datastudios.org/post/all-the-claude-models-available-via-api-complete-overview-august-2025-updated)
----
+Without Docker: start Postgres and Redis, set `DATABASE_URL` and `REDIS_URL`, then `make migrate`, `make serve` and `make worker`. `support-form.html` is a small web form that posts to the API.
 
-## 👨‍💻 Built By
+## Thresholds
 
-**Praise Idowu** - Backend/AI Engineer  
+`RAG_CONFIDENCE_THRESHOLD` (strong), `RAG_ANSWER_FLOOR` (weak) and `RAG_COSINE_MIN_SCORE` (used only when rerank is down) decide the match strength. The shipped values (0.5, 0.10, 0.35) are starting points taken from a related project. Run `make calibrate` after indexing and set them between the answerable and unanswerable ranges it prints. With 20 tickets this is a small sample, see [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md).
 
-[LinkedIn](https://www.linkedin.com/in/praise-ifeoluwa-idowu-back-end-developer-django/)
- | [Twitter](https://x.com/PraiseID3?t=S6pVclNj0uw4vMgvEykOqQ&s=0)
+## Tests
 
-**Built for:** DevCareer × Raenest Freelancer Hackathon
+```bash
+pip install -r requirements-dev.txt
+pytest -q
+```
 
----
+65 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 20 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
 
-## 📝 License
+## Project layout
 
-MIT
+```
+src/
+  main.py            app factory
+  core/              settings, logging, error registry, response envelope, health
+  tickets/           router -> service -> repository, models, schemas, pipeline, Celery tasks
+  workflow/          LangGraph graph, nodes, state, pure routing function
+  ai/                classifier, retrieval (match strength), groundedness check, prompt builders, guardrails
+  providers/         OpenRouter chat / embeddings / rerank, Chroma store, KB loader
+  tools/             KYC status tool (mock data)
+scripts/             ingest_kb.py, calibrate.py, demo.py
+data/kb/             the Halcyon Pay knowledge base
+docs/                specs, features, plans, architecture, known issues
+```
 
----
-
-## 🙏 Acknowledgments
-
-- Raenest x DevCareer for organizing the hackathon
-- NVIDIA for API access
+[case-study.md](case-study.md), [system-design.md](system-design.md) and [evaluation.md](evaluation.md) describe the first version of this project (a Zendesk integration with a blended confidence score). They are kept for history.

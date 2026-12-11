@@ -166,3 +166,6 @@ rough.py
 chroma_db/
 notes.md
 notes.txt
+# Refactor
+data/chroma/
+.claude/settings.local.json

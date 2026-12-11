@@ -5,10 +5,10 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 from sqlmodel import SQLModel  # NEW
-from src.config import Config  # NEW
-from src.db.models import *  # NEW
+from src.core.config import settings  # NEW
+from src.db import models  # NEW  # noqa: F401
 
-database_url = Config.DATABASE_URL  # NEW
+database_url = settings.DATABASE_URL  # NEW
 
 from alembic import context
 
