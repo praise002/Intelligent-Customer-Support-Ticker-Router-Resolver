@@ -91,5 +91,3 @@ scripts/             ingest_kb.py, calibrate.py, demo.py
 data/kb/             the Tidepay knowledge base
 docs/                specs, features, plans, architecture, known issues
 ```
-
-[case-study.md](case-study.md), [system-design.md](system-design.md) and [evaluation.md](evaluation.md) describe the first version of this project (a Zendesk integration with a blended confidence score). They are kept for history.
