@@ -44,6 +44,8 @@ class TicketTask(Task):
 )
 def classify_ticket_task(ticket_id: str) -> None:
     weight = run_async(pipeline.classify(ticket_id))
+    if weight is None:
+        return
     process_ticket_task.apply_async(args=[ticket_id], queue="processing", priority=weight)
 
 

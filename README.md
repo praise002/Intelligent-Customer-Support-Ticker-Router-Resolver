@@ -43,7 +43,7 @@ All under `/api/v1`. Interactive docs at `/api/v1/docs`.
 
 | Endpoint | What it does |
 |---|---|
-| `POST /tickets` | Submit a ticket. Returns the id at once with `status: pending` (or `blocked`) |
+| `POST /tickets` | Submit a ticket. Returns the id at once with `status: pending` (or `blocked`). Statuses: `pending` (queued), `processing` (a worker has it), `completed`, `failed`, `blocked` |
 | `GET /tickets/{id}` | One ticket. Routing fields fill in when the worker finishes |
 | `GET /tickets` | List, newest first. Filters: `route`, `status`, `limit`, `offset` |
 | `GET /health` | API, database, Redis and the number of knowledge base chunks |
@@ -75,7 +75,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-66 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 18 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
+69 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 18 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
 
 ## Project layout
 

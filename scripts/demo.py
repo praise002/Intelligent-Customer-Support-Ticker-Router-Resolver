@@ -20,7 +20,7 @@ def wait_for_result(client: httpx.Client, ticket_id: str) -> dict:
     deadline = time.time() + TIMEOUT_SECONDS
     while time.time() < deadline:
         data = client.get(f"/tickets/{ticket_id}").json()["data"]
-        if data["status"] != "pending":
+        if data["status"] not in ("pending", "processing"):
             return data
         time.sleep(1.5)
     return {"status": "timeout"}

@@ -18,7 +18,7 @@ A customer submits a ticket. The service decides what happens to it:
 ## The flow
 
 1. `POST /api/v1/tickets` validates and checks the text (injection, jailbreak, spam). An unsafe ticket is stored as `blocked` and stops. A safe one is stored as `pending` and queued. The call returns at once.
-2. A Celery worker on the `classification` queue classifies it: issue type, priority, and whether the customer asked for a person.
+2. A Celery worker on the `classification` queue picks it up and sets `status: processing`, then classifies it: issue type, priority, and whether the customer asked for a person.
 3. The ticket moves to the `processing` queue, a priority queue where `high` tickets run before `low` ones.
 4. The worker searches the knowledge base in Chroma, which returns the 10 closest chunks. OpenRouter reranks those 10, and the best score becomes the match strength. Only the top 3 chunks after reranking go to the drafting model and are returned as `sources`.
 5. The model drafts a reply from the top 3 chunks. If the primary model fails, OpenRouter tries the fallback models (see below).
@@ -90,6 +90,18 @@ Response `201`. The routing fields are still empty because the worker has not ru
 
 A ticket that lands on `review` has the same shape, with `route: "review"`, a `reason` such as `weak_match`, and an `explanation` such as "Top match 0.44 is weak; the best match is only partial, so a person reviews the draft before it is sent." The customer-facing rule is the same for every route: the draft is stored, and nothing is sent anywhere.
 
+## Status while the AI works
+
+| Status | Meaning |
+|---|---|
+| `pending` | Stored and queued. No worker has picked it up yet |
+| `processing` | A worker has it: classification, retrieval, drafting or the verdict is running |
+| `completed` | A route is stored |
+| `failed` | Retries ran out. Route `handoff`, reason `ai_unavailable` |
+| `blocked` | The input checks rejected it. It was never queued |
+
+The recovery job runs every 30 minutes. It re-queues a ticket only if it is still `pending` or `processing` and has had **no update for 30 minutes**, so a ticket a worker is handling right now is left alone. If a duplicate message does arrive for a finished ticket, the classify task sees `completed`, skips it and makes no model calls. Early on, tickets stayed `pending` during processing and the recovery job measured age from creation, so a slow or backed-up ticket could have been processed twice. That is fixed (`AC-TKT-11` to `AC-TKT-13`).
+
 ## Model fallback
 
 Every chat call (classify, draft, verdict) sends OpenRouter an ordered list of models in the request's `models` field: `LLM_MODEL` first, then `LLM_FALLBACK_MODELS`. If the first model errors, is rate limited or refuses the request, OpenRouter tries the next one in the same call. The code needs no retry loop for this.
@@ -125,7 +137,7 @@ LLM_FALLBACK_MODELS=anthropic/claude-haiku-4.5,google/gemini-2.5-flash-lite
 | Model fallback | `src/providers/llm.py` (`model_chain`) |
 | Test KB (38 articles) and 18 cases | `data/kb/tidepay-faq.md`, `tests/fixtures/kb_cases.json` |
 | Ingest, calibrate, demo scripts | `scripts/` |
-| Tests (66, no network, no keys) | `tests/` |
+| Tests (69, no network, no keys) | `tests/` |
 
 ## Not done
 

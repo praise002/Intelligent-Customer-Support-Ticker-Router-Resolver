@@ -32,8 +32,11 @@ async def list_page(
     return list(rows), int(total or 0)
 
 
-async def stuck_pending(older_than: datetime, session: AsyncSession) -> list[Ticket]:
+async def stuck_unfinished(idle_since: datetime, session: AsyncSession) -> list[Ticket]:
+    """Tickets still `pending` or `processing` with no update since `idle_since`."""
     rows = await session.scalars(
-        select(Ticket).where(Ticket.status == "pending", Ticket.created_at < older_than)
+        select(Ticket).where(
+            Ticket.status.in_(["pending", "processing"]), Ticket.updated_at < idle_since
+        )
     )
     return list(rows)

@@ -48,6 +48,17 @@ async def list_tickets(
     return await repository.list_page(route, status, limit, offset, session)
 
 
+async def start_processing(ticket_id: uuid.UUID, session: AsyncSession) -> bool:
+    """Mark the ticket as picked up by a worker. False if it is already finished, so a
+    duplicate message (for example from recovery) does no second round of model calls."""
+    ticket = await get_ticket(ticket_id, session)
+    if ticket.status not in (Status.pending.value, Status.processing.value):
+        return False
+    ticket.status = Status.processing.value
+    await session.commit()
+    return True
+
+
 async def save_classification(
     ticket_id: uuid.UUID, issue_type: str, priority: str, wants_human: bool, session: AsyncSession
 ) -> Ticket:
@@ -89,4 +100,4 @@ async def mark_failed(ticket_id: uuid.UUID, error: str, session: AsyncSession) -
 
 async def find_stuck_ticket_ids(session: AsyncSession) -> list[str]:
     cutoff = datetime.now(timezone.utc) - timedelta(minutes=STUCK_AFTER_MINUTES)
-    return [str(t.id) for t in await repository.stuck_pending(cutoff, session)]
+    return [str(t.id) for t in await repository.stuck_unfinished(cutoff, session)]

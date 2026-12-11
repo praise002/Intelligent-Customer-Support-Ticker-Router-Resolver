@@ -104,3 +104,60 @@ async def test_ac_tkt_10_list_filters_by_route(client, queued, fake_store, fake_
     reply = (await client.get("/tickets", params={"route": "reply"})).json()
     assert blocked["meta"]["total"] == 1 and reply["meta"]["total"] == 1
     assert (await client.get("/tickets")).json()["meta"]["total"] == 2
+
+
+async def test_ac_tkt_11_status_is_processing_while_a_worker_has_it(client, queued, fake_store, fake_reranker):
+    fake_store.chunks = [chunk()]
+    fake_reranker.scores = [0.9]
+    created = await client.post("/tickets", json=TICKET)
+    ticket_id = created.json()["data"]["id"]
+    assert created.json()["data"]["status"] == "pending"
+    await pipeline.classify(ticket_id)
+    mid = (await client.get(f"/tickets/{ticket_id}")).json()["data"]
+    assert mid["status"] == "processing" and mid["route"] is None
+    await pipeline.process(ticket_id)
+    done = (await client.get(f"/tickets/{ticket_id}")).json()["data"]
+    assert done["status"] == "completed"
+
+
+async def test_ac_tkt_12_recovery_uses_idle_time_and_skips_finished(client, queued, fake_store, fake_reranker):
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import update
+
+    from src.db.session import session_scope
+    from src.tickets import service
+    from src.tickets.models import Ticket
+
+    fake_store.chunks = [chunk()]
+    fake_reranker.scores = [0.9]
+    ids = {}
+    for name in ("old_pending", "old_processing", "recent_processing", "done"):
+        created = await client.post("/tickets", json=TICKET)
+        ids[name] = created.json()["data"]["id"]
+    await pipeline.classify(ids["old_processing"])
+    await pipeline.classify(ids["recent_processing"])
+    await pipeline.classify(ids["done"])
+    await pipeline.process(ids["done"])
+    old = datetime.now(timezone.utc) - timedelta(minutes=45)
+    async with session_scope() as session:
+        for name in ("old_pending", "old_processing"):
+            await session.execute(
+                update(Ticket).where(Ticket.id == __import__("uuid").UUID(ids[name])).values(updated_at=old)
+            )
+        await session.execute(
+            update(Ticket).where(Ticket.id == __import__("uuid").UUID(ids["done"])).values(updated_at=old)
+        )
+        await session.commit()
+    async with session_scope() as session:
+        found = await service.find_stuck_ticket_ids(session)
+    assert sorted(found) == sorted([ids["old_pending"], ids["old_processing"]])
+
+
+async def test_ac_tkt_13_classify_skips_a_finished_ticket(client, queued, fake_store, fake_reranker, fake_llm):
+    fake_store.chunks = [chunk()]
+    fake_reranker.scores = [0.9]
+    data = await route_one(client, queued)
+    fake_llm.calls.clear()
+    assert await pipeline.classify(data["id"]) is None
+    assert fake_llm.calls == []

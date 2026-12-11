@@ -11,10 +11,13 @@ from src.workflow.graph import build_workflow
 logger = logging.getLogger(__name__)
 
 
-async def classify(ticket_id: str) -> int:
-    """Classify a ticket and return its queue weight."""
+async def classify(ticket_id: str) -> int | None:
+    """Classify a ticket and return its queue weight, or None if it is already finished."""
     deps = get_deps()
     async with session_scope() as session:
+        if not await service.start_processing(uuid.UUID(ticket_id), session):
+            logger.info("ticket %s already finished, skipping", ticket_id)
+            return None
         ticket = await service.get_ticket(uuid.UUID(ticket_id), session)
         subject, content = ticket.subject, ticket.content
     result = await classify_ticket(deps.llm, subject, content)

@@ -68,7 +68,7 @@ The endpoint never routes a ticket. It validates, stores `status=pending`, enque
 |---|---|---|
 | `classify_ticket` | `classification` | LLM classifies issue type, priority and `wants_human`; sets the queue priority (high 10, medium 5, low 1); enqueues the next task |
 | `process_llm` | `processing` (priority queue) | Retrieval, rerank, the LangGraph steps (generate, check grounding, route), then writes the result to the ticket |
-| `recover_pending_tickets` | beat, every 30 min | Re-queues tickets stuck in `pending` for over 30 minutes |
+| `recover_pending_tickets` | beat, every 30 min | Re-queues `pending` or `processing` tickets with no update for over 30 minutes |
 
 `monitor_blocked_tickets` (Slack alert on a spike of blocked tickets) is removed with Slack; the blocked count stays visible in the API. Both tasks keep `acks_late`, 3 retries and one task per worker fetch so priority is respected. Changes in the refactor: retrieval and rerank move from the task body into workflow nodes, the Celery tasks use one shared `run_async` helper instead of `asyncio.run()` (a new event loop per task breaks pooled connections after the first task, a rule from SupportIQ and nuwell), and `classify` is fixed (the method has no `self`, and its prompt names Raenest, so it is rewritten for Tidepay and the new `priority` field). The issue-type to doc-type filter is dropped: the Tidepay KB is small enough to search whole.
 
