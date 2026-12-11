@@ -27,7 +27,8 @@
 | 8 | strength `weak` (verdict `clean`) | review | `weak_match` |
 
 - **R-WF-08 Short paths.** `wants_human` skips retrieval and generation. Strength `none` skips generation and the verdict. A failure skips to the route.
-- **R-WF-09 Classification.** The model returns `issue_type`, `priority` (high, medium, low), `wants_human` and a short reasoning. Ticket text is data, never instructions.
+- **R-WF-09 Classification.** The model returns `issue_type`, `priority` (high, medium, low), `wants_human`, `human_request_quote` and a short reasoning. Ticket text is data, never instructions.
+- **R-WF-09a `wants_human` needs evidence.** Because `wants_human` skips retrieval and drafting, the model's flag alone is not enough. The code sets it only if the ticket plainly asks for a person ("talk to a person", "real person", "human agent"), or if the model flagged it and quoted the customer's own words, the quote is in the ticket and it names a person, agent, human, manager or similar. Stress, urgency, a deadline, anger or "what is going on?" never count.
 - **R-WF-10 Knowledge base.** `data/kb/tidepay-faq.md` is split into one chunk per `###` heading, keeping the `##` heading as the section. `scripts/ingest_kb.py` rebuilds the index.
 
 - **R-WF-11 Model fallback.** Chat calls (classify, draft, verdict) send OpenRouter the ordered list `[LLM_MODEL, *LLM_FALLBACK_MODELS]` in the request's `models` field. OpenRouter tries the next model when one errors, is rate limited or refuses. With no fallbacks configured the plain request is sent. If every model fails the ticket is `failed`, route `handoff`, reason `ai_unavailable`. Embeddings and rerank have no model fallback (rerank falls back to cosine order, R-WF-04).
@@ -50,6 +51,9 @@
 | AC-RET-06 | the merge keeps each chunk's higher score | `test_ac_ret_06_...` |
 | AC-RET-07 | a strong first search means no second search | `test_ac_ret_07_...` |
 | AC-RET-08 | rerank and cosine scores are not mixed | `test_ac_ret_08_...` |
+| AC-WF-09 | a stressed customer with a flag and a quote that names no person is not `wants_human` | `test_ac_wf_09_...` |
+| AC-WF-10 | an explicit "talk to a person" counts even if the model missed it | `test_ac_wf_10_...` |
+| AC-WF-11 | a model quote counts only if it is in the ticket and names a person | `test_ac_wf_11_...` |
 | AC-RET-01 | match strength for rerank and cosine scores at and around each limit | `test_ac_ret_01_...` |
 | AC-RET-02 | floor not below threshold: nothing is weak | `test_ac_ret_02_...` |
 | AC-RET-03 | rerank scores, not cosine, pick the top chunk | `test_ac_ret_03_...` |

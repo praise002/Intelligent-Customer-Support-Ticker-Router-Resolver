@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     # One extra, cheap model call turns the ticket into a search question before retrieval.
     QUERY_REWRITE_ENABLED: bool = True
     LLM_REWRITE_MODEL: str = "google/gemini-2.5-flash-lite"
+    # A second, model-based input check for tickets the pattern rules let through.
+    MODEL_GUARDRAIL_ENABLED: bool = True
+    LLM_GUARDRAIL_MODEL: str = "google/gemini-2.5-flash-lite"
     RAG_SOURCES_SHOWN: int = 3
     # Calibrated with scripts/calibrate.py. Rerank scores:
     RAG_CONFIDENCE_THRESHOLD: float = 0.5

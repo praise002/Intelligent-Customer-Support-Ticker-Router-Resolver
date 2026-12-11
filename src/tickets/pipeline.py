@@ -2,6 +2,8 @@ import logging
 import uuid
 
 from src.ai.classifier import classify_ticket
+from src.ai.guardrails.model_check import check_input_with_model
+from src.core.config import settings
 from src.db.session import session_scope
 from src.tickets import service
 from src.tickets.enums import PRIORITY_QUEUE_WEIGHT, Priority
@@ -12,8 +14,8 @@ logger = logging.getLogger(__name__)
 
 
 async def classify(ticket_id: str, claimer: str = "direct") -> int | None:
-    """Classify a ticket and return its queue weight, or None if it is finished or another
-    task holds it. `claimer` is the Celery task id."""
+    """Run the model input check, then classify. Returns the queue weight, or None if the ticket
+    is finished, held by another task, or blocked by the model check. `claimer` is the Celery task id."""
     deps = get_deps()
     async with session_scope() as session:
         if not await service.start_processing(uuid.UUID(ticket_id), claimer, session):
@@ -21,6 +23,12 @@ async def classify(ticket_id: str, claimer: str = "direct") -> int | None:
             return None
         ticket = await service.get_ticket(uuid.UUID(ticket_id), session)
         subject, content = ticket.subject, ticket.content
+    if settings.MODEL_GUARDRAIL_ENABLED:
+        check = await check_input_with_model(deps.guard_llm or deps.llm, subject, content)
+        if not check.safe:
+            async with session_scope() as session:
+                await service.block_ticket(uuid.UUID(ticket_id), check, session)
+            return None
     result = await classify_ticket(deps.llm, subject, content)
     async with session_scope() as session:
         await service.save_classification(

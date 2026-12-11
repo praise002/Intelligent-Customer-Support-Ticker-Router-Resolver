@@ -9,6 +9,8 @@ class FakeLLM:
         self.verdict = Verdict.clean
         self.fail_answer = False
         self.fail_rewrite = False
+        self.guard_reply = "safe\nOrdinary support request."
+        self.classification = None  # set to a TicketClassification to override the default
         self.calls: list[str] = []
 
     async def structured(self, messages, schema):
@@ -17,6 +19,8 @@ class FakeLLM:
             self.calls.append("groundedness")
             return GroundednessResult(verdict=self.verdict, reason="fake")
         self.calls.append("classify")
+        if self.classification is not None:
+            return self.classification
         wants_human = "real person" in text or "talk to a person" in text
         issue = "fees" if "fee" in text else "general"
         return TicketClassification(
@@ -24,6 +28,9 @@ class FakeLLM:
         )
 
     async def complete(self, messages):
+        if "before any other system reads it" in str(messages[0].content):
+            self.calls.append("guardrail")
+            return self.guard_reply
         if "search question" in str(messages[0].content):
             self.calls.append("rewrite")
             if self.fail_rewrite:

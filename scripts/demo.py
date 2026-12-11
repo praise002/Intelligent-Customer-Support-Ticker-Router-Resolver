@@ -1,6 +1,6 @@
 """Post every case in tests/fixtures/kb_cases.json to a running API and print the routing table.
 
-    python scripts/demo.py                 # all 18 cases
+    python scripts/demo.py                 # all 20 cases
     python scripts/demo.py --only kb-01,partial-01,none-02,atk-03
     python scripts/demo.py --api http://localhost:8000/api/v1
 """

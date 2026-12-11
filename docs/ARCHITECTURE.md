@@ -5,7 +5,7 @@ Customer / web form
    | POST /api/v1/tickets
    v
 FastAPI router -> service -> repository -> Postgres
-   |  input checks; unsafe -> blocked, stop
+   |  pattern checks; unsafe -> blocked, stop (a model check follows in the worker)
    |  commit, then enqueue
    v
 Redis (Celery broker)

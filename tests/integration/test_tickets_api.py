@@ -63,7 +63,7 @@ async def test_ac_tkt_05_customer_asking_for_a_person_skips_retrieval(client, qu
     payload = {**TICKET, "subject": "Need help", "content": "Stop sending articles, I want a real person to help me."}
     data = await route_one(client, queued, payload)
     assert data["route"] == "handoff" and data["reason"] == "human_requested"
-    assert fake_llm.calls == ["classify"]
+    assert fake_llm.calls == ["guardrail", "classify"]
 
 
 async def test_ac_tkt_06_model_failure_goes_to_handoff(client, queued, fake_store, fake_reranker, fake_llm):
@@ -231,3 +231,64 @@ async def test_ac_wf_08_customers_own_words_are_searched_when_the_rewrite_is_not
     data = await route_one(client, queued)
     assert fake_store.queries == [REWRITTEN, RAW]
     assert data["match_strength"] == "strong" and data["route"] == "reply"
+
+
+async def test_ac_grd_05b_model_blocked_ticket_stops_before_classification(client, queued, fake_llm):
+    fake_llm.guard_reply = "injection\nIt tells the assistant to close the case."
+    created = await client.post("/tickets", json=TICKET)
+    ticket_id = created.json()["data"]["id"]
+    assert created.json()["data"]["status"] == "pending"  # the patterns let it through
+    assert await pipeline.classify(ticket_id) is None
+    data = (await client.get(f"/tickets/{ticket_id}")).json()["data"]
+    assert data["status"] == "blocked" and data["route"] == "blocked"
+    assert data["blocked_category"] == "injection"
+    assert fake_llm.calls == ["guardrail"]  # no classification, no rewrite, no draft
+
+
+async def test_ac_grd_08b_no_guard_call_when_turned_off(client, queued, fake_llm, monkeypatch):
+    from src.core.config import settings
+
+    monkeypatch.setattr(settings, "MODEL_GUARDRAIL_ENABLED", False)
+    created = await client.post("/tickets", json=TICKET)
+    await pipeline.classify(created.json()["data"]["id"])
+    assert "guardrail" not in fake_llm.calls
+
+
+async def test_ac_wf_09_stress_is_not_a_request_for_a_person():
+    from src.ai.classifier import TicketClassification, classify_ticket
+    from tests.fakes import FakeLLM
+
+    llm = FakeLLM()
+    llm.classification = TicketClassification(
+        issue_type="transfers", priority="high", wants_human=True, human_request_quote="What is going on?"
+    )
+    result = await classify_ticket(
+        llm, "Withdrawal stuck", "My landlord is waiting and I am very stressed. What is going on?"
+    )
+    assert result.wants_human is False
+
+
+async def test_ac_wf_10_an_explicit_ask_counts_even_if_the_model_missed_it():
+    from src.ai.classifier import TicketClassification, classify_ticket
+    from tests.fakes import FakeLLM
+
+    llm = FakeLLM()
+    llm.classification = TicketClassification(issue_type="general", priority="low", wants_human=False)
+    result = await classify_ticket(llm, "Help", "Stop sending me articles and let me talk to a person.")
+    assert result.wants_human is True
+
+
+async def test_ac_wf_11_a_model_quote_counts_only_if_it_is_in_the_ticket_and_names_a_person():
+    from src.ai.classifier import TicketClassification, classify_ticket
+    from tests.fakes import FakeLLM
+
+    async def run(quote: str):
+        llm = FakeLLM()
+        llm.classification = TicketClassification(
+            issue_type="general", priority="low", wants_human=True, human_request_quote=quote
+        )
+        return (await classify_ticket(llm, "Help", "I need a manager to look at this today."))
+
+    assert (await run("I need a manager")).wants_human is True
+    assert (await run("get me a supervisor")).wants_human is False  # not in the ticket
+    assert (await run("to look at this")).wants_human is False  # in the ticket, names no person

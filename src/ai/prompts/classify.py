@@ -19,7 +19,7 @@ priority:
 - medium: something is waiting or not working, but no immediate financial loss
 - low: how-to, fees, general questions
 
-wants_human: true only if the customer explicitly asks for a person or an agent, or says the bot is not helping.
+wants_human: true only if the customer explicitly asks to talk to a person, an agent or a human. Stress, urgency, a deadline, anger or a question such as "what is going on?" is NOT a request for a person. Put the customer's exact words asking for a person in human_request_quote. Leave it empty and wants_human false if they did not ask.
 If a ticket has several issues, use the most critical one.
 reasoning: one short sentence."""
 

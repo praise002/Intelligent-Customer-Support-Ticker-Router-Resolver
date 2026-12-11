@@ -19,14 +19,26 @@ STUCK_AFTER_MINUTES = 30
 Enqueue = Callable[[str], None]
 
 
+def _apply_block(ticket: Ticket, check) -> None:
+    ticket.status = Status.blocked.value
+    ticket.route = Route.blocked.value
+    ticket.blocked_reason = check.reason
+    ticket.blocked_category = check.category
+
+
+async def block_ticket(ticket_id: uuid.UUID, check, session: AsyncSession) -> Ticket:
+    """Block a ticket a worker found unsafe after it was accepted (the model input check)."""
+    ticket = await get_ticket(ticket_id, session)
+    _apply_block(ticket, check)
+    await session.commit()
+    return ticket
+
+
 async def submit_ticket(data: TicketCreate, enqueue: Enqueue, session: AsyncSession) -> Ticket:
     check = validate_input(data.subject, data.content)
     ticket = Ticket(subject=data.subject, content=data.content, email=data.email, name=data.name)
     if not check.safe:
-        ticket.status = Status.blocked.value
-        ticket.route = Route.blocked.value
-        ticket.blocked_reason = check.reason
-        ticket.blocked_category = check.category
+        _apply_block(ticket, check)
         logger.warning("ticket blocked (%s)", check.category)
     await repository.add(ticket, session)
     await session.commit()

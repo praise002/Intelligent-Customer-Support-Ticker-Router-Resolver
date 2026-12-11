@@ -11,6 +11,7 @@ class Deps:
     store: VectorStore
     reranker: Reranker
     rewrite_llm: LLMClient | None = None  # a cheaper model for the query rewrite; defaults to `llm`
+    guard_llm: LLMClient | None = None  # a cheaper model for the input guardrail; defaults to `llm`
 
 
 _deps: Deps | None = None
@@ -35,5 +36,6 @@ def get_deps() -> Deps:
             store=ChromaVectorStore(build_embeddings()),
             reranker=OpenRouterReranker(),
             rewrite_llm=build_llm(settings.LLM_REWRITE_MODEL),
+            guard_llm=build_llm(settings.LLM_GUARDRAIL_MODEL),
         )
     return _deps
