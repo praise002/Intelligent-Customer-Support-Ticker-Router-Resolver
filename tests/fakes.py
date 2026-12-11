@@ -1,6 +1,5 @@
 from src.ai.classifier import TicketClassification
 from src.ai.groundedness import GroundednessResult
-from src.providers.llm import Completion
 from src.providers.vector_store import Retrieved
 from src.tickets.enums import Verdict
 
@@ -23,11 +22,11 @@ class FakeLLM:
             issue_type=issue, priority="low", wants_human=wants_human, reasoning="fake"
         )
 
-    async def complete(self, messages, tools=None):
+    async def complete(self, messages):
         self.calls.append("answer")
         if self.fail_answer:
             raise RuntimeError("provider down")
-        return Completion(text="Hi, here is the answer.\n\nHalcyon Pay Support")
+        return "Hi, here is the answer.\n\nTidepay Support"
 
 
 class FakeStore:

@@ -29,7 +29,7 @@ async def test_ac_tkt_01_strong_clean_ticket_is_a_reply(client, queued, fake_sto
     assert data["match_strength"] == "strong" and data["verdict"] == "clean"
     assert data["issue_type"] == "fees" and data["priority"] == "low"
     assert data["sources"][0]["title"] == "Withdrawal fees"
-    assert "Halcyon Pay Support" in data["draft_response"]
+    assert "Tidepay Support" in data["draft_response"]
     assert "grounded" in data["explanation"]
 
 

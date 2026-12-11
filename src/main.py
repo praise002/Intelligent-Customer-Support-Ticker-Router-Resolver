@@ -23,7 +23,7 @@ async def lifespan(_: FastAPI):
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title="Halcyon Pay Ticket Router",
+        title="Tidepay Ticket Router",
         description=(
             "Submit a support ticket. A background worker classifies it, searches the knowledge base, "
             "drafts an answer, checks the draft against the sources and routes it: "

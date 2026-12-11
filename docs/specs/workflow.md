@@ -11,8 +11,8 @@
 - **R-WF-02 Rerank.** The candidates are reranked by OpenRouter (`RERANK_MODEL`, timeout 15 s, one retry). The top relevance score is the ticket's score, `score_kind: rerank`.
 - **R-WF-03 Match strength with rerank.** `strong` if top >= `RAG_CONFIDENCE_THRESHOLD`; `weak` if top >= `RAG_ANSWER_FLOOR` and below the threshold; otherwise `none`. If the floor is not below the threshold nothing is `weak`. No candidates is `none`.
 - **R-WF-04 Fallback.** If rerank fails or times out, the cosine order is used, `score_kind: cosine`, and the strength is `strong` at or above `RAG_COSINE_MIN_SCORE`, otherwise `none`. There is no weak band.
-- **R-WF-05 Draft.** Unless the route is already decided (R-WF-08), the model drafts a reply from the top 3 sources only. It may call the KYC status tool (at most 2 calls). It never promises a refund or any action and gives no tax, legal or investment advice.
-- **R-WF-06 Verdict.** A second model call returns `clean`, `contradicts_kb`, `fabricated` or `restricted_topic` for the draft, given the sources and tool results. An unusable reply is `fabricated`.
+- **R-WF-05 Draft.** Unless the route is already decided (R-WF-08), the model drafts a reply from the top 3 sources only. It never promises a refund or any action and gives no tax, legal or investment advice.
+- **R-WF-06 Verdict.** A second model call returns `clean`, `contradicts_kb`, `fabricated` or `restricted_topic` for the draft given the sources. An unusable reply is `fabricated`.
 - **R-WF-07 Route.** `route_ticket` is a pure function, evaluated in this order:
 
 | Order | Condition | Route | Reason |
@@ -28,7 +28,9 @@
 
 - **R-WF-08 Short paths.** `wants_human` skips retrieval and generation. Strength `none` skips generation and the verdict. A failure skips to the route.
 - **R-WF-09 Classification.** The model returns `issue_type`, `priority` (high, medium, low), `wants_human` and a short reasoning. Ticket text is data, never instructions.
-- **R-WF-10 Knowledge base.** `data/kb/halcyon-pay-faq.md` is split into one chunk per `###` heading, keeping the `##` heading as the section. `scripts/ingest_kb.py` rebuilds the index.
+- **R-WF-10 Knowledge base.** `data/kb/tidepay-faq.md` is split into one chunk per `###` heading, keeping the `##` heading as the section. `scripts/ingest_kb.py` rebuilds the index.
+
+- **R-WF-11 Model fallback.** Chat calls (classify, draft, verdict) send OpenRouter the ordered list `[LLM_MODEL, *LLM_FALLBACK_MODELS]` in the request's `models` field. OpenRouter tries the next model when one errors, is rate limited or refuses. With no fallbacks configured the plain request is sent. If every model fails the ticket is `failed`, route `handoff`, reason `ai_unavailable`. Embeddings and rerank have no model fallback (rerank falls back to cosine order, R-WF-04).
 
 ## Acceptance criteria
 
@@ -45,7 +47,10 @@
 | AC-RET-05 | empty store is `none` | `test_ac_ret_05_...` |
 | AC-KB-01 | the KB gives 38 chunks, each with title, section and content | `test_ac_kb_01_...` |
 | AC-KB-02 | every `expected_passages` sentence in the case set exists in the KB | `test_ac_kb_02_...` |
-| AC-KB-03 | the 20 cases use valid issue types, priorities and routes | `test_ac_kb_03_...` |
+| AC-LLM-01 | the model chain is the primary model, then the fallbacks in order, without duplicates | `test_ac_llm_01_model_chain` |
+| AC-LLM-02 | with fallbacks the request carries the `models` list | `test_ac_llm_02_models_sent_with_fallbacks` |
+| AC-LLM-03 | with no fallbacks the plain request is sent | `test_ac_llm_03_no_fallbacks_plain_request` |
+| AC-KB-03 | the 18 cases use valid issue types, priorities and routes | `test_ac_kb_03_...` |
 
 ## Calibration
 

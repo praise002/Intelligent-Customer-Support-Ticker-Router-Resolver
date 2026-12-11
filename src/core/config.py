@@ -11,13 +11,15 @@ class Settings(BaseSettings):
     OPENROUTER_API_KEY: str | None = None
     OPENROUTER_BASE_URL: str = "https://openrouter.ai/api/v1"
     LLM_MODEL: str = "openai/gpt-4o-mini"
+    # Comma separated. OpenRouter tries these in order if the primary model fails.
+    LLM_FALLBACK_MODELS: str = "anthropic/claude-haiku-4.5,google/gemini-2.5-flash-lite"
     EMBEDDING_MODEL: str = "openai/text-embedding-3-small"
     RERANK_MODEL: str = "cohere/rerank-v3.5"
     LLM_TIMEOUT_SECONDS: float = 30
     RERANK_TIMEOUT_SECONDS: float = 15
 
     CHROMA_DIR: str = "data/chroma"
-    KB_PATH: str = "data/kb/halcyon-pay-faq.md"
+    KB_PATH: str = "data/kb/tidepay-faq.md"
     RAG_CANDIDATES: int = 10
     RAG_SOURCES_SHOWN: int = 3
     # Calibrated with scripts/calibrate.py. Rerank scores:
@@ -25,6 +27,10 @@ class Settings(BaseSettings):
     RAG_ANSWER_FLOOR: float = 0.10
     # Used only when rerank did not run (cosine similarity):
     RAG_COSINE_MIN_SCORE: float = 0.35
+
+    @property
+    def llm_fallback_models(self) -> list[str]:
+        return [m.strip() for m in self.LLM_FALLBACK_MODELS.split(",") if m.strip()]
 
 
 settings = Settings()

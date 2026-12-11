@@ -33,7 +33,6 @@ async def process(ticket_id: str) -> dict:
         initial = {
             "subject": ticket.subject,
             "description": ticket.content,
-            "email": ticket.email,
             "wants_human": ticket.wants_human,
         }
     final_state = await build_workflow(deps).ainvoke(initial)

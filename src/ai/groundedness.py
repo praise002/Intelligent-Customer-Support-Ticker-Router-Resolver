@@ -22,11 +22,10 @@ async def check_groundedness(
     description: str,
     draft: str,
     sources: list[str],
-    tool_results: list[str],
 ) -> Verdict:
     try:
         result = await llm.structured(
-            build_groundedness_messages(subject, description, draft, sources, tool_results),
+            build_groundedness_messages(subject, description, draft, sources),
             GroundednessResult,
         )
         return result.verdict

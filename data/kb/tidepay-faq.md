@@ -1,10 +1,10 @@
-# Halcyon Pay Help Centre
+# Tidepay Help Centre
 
-Halcyon Pay is a fictional cross-border payments app for freelancers and remote workers in Nigeria and Ghana. You can receive USD, GBP and EUR into your own account details, hold the money, convert it to naira or cedis, withdraw it to a local bank, and spend with a virtual dollar card. This document is a made-up knowledge base used to test ticket routing. None of the numbers describe a real company.
+Tidepay is a fictional cross-border payments app for freelancers and remote workers in Nigeria and Ghana. You can receive USD, GBP and EUR into your own account details, hold the money, convert it to naira or cedis, withdraw it to a local bank, and spend with a virtual dollar card. This document is a made-up knowledge base used to test ticket routing. None of the numbers describe a real company.
 
 ## Opening and verifying an account
 
-### Who can open a Halcyon Pay account?
+### Who can open a Tidepay account?
 Anyone aged 18 or over with a valid Nigerian or Ghanaian phone number and a government-issued ID can open a personal account. Business accounts are not available yet.
 
 ### What do I need to verify my account?
@@ -45,7 +45,7 @@ First ask the client for the payment reference or a proof of payment. Payments c
 Open the USD wallet, tap Convert, choose NGN, enter the amount and confirm. The rate is shown before you confirm and is locked for 30 seconds.
 
 ### How do I withdraw to my bank account?
-Open the NGN or GHS wallet, tap Withdraw, choose a saved bank account and enter the amount. The bank account name must match your Halcyon Pay account name.
+Open the NGN or GHS wallet, tap Withdraw, choose a saved bank account and enter the amount. The bank account name must match your Tidepay account name.
 
 ### How long does a withdrawal take?
 Withdrawals to Nigerian banks usually arrive within 10 minutes. Withdrawals to Ghanaian banks and mobile money take up to 1 working day.
@@ -57,11 +57,11 @@ Verified personal accounts can withdraw up to ₦5,000,000 per day and ₦20,000
 Withdrawals above ₦1,000,000 and first-time withdrawals to a new bank account are reviewed and can take up to 4 hours. If it is still processing after 4 hours, contact support with the withdrawal reference.
 
 ### Can I withdraw to a bank account in someone else's name?
-No. The bank account name must match your Halcyon Pay account name. Withdrawals to third-party accounts are rejected automatically.
+No. The bank account name must match your Tidepay account name. Withdrawals to third-party accounts are rejected automatically.
 
 ## Fees
 
-### What does Halcyon Pay charge?
+### What does Tidepay charge?
 Receiving money is free. Converting currency costs 1% of the amount converted. Withdrawing to a Nigerian bank costs ₦100 for amounts up to ₦100,000 and ₦300 above that. Withdrawing to a Ghanaian bank or mobile money costs GH₵5. Maintaining the account is free.
 
 ### What is the card fee?
@@ -109,8 +109,8 @@ Open Profile > Security and turn on Authenticator app. We recommend it for all a
 
 ## Integrations
 
-### Can I connect Halcyon Pay to Upwork, Payoneer or Deel?
-You can receive from Upwork and Deel by giving them your USD account details like any other bank account. Payoneer transfers are supported by adding your Halcyon Pay USD account as a withdrawal bank account in Payoneer. Direct one-click integrations are not available.
+### Can I connect Tidepay to Upwork, Payoneer or Deel?
+You can receive from Upwork and Deel by giving them your USD account details like any other bank account. Payoneer transfers are supported by adding your Tidepay USD account as a withdrawal bank account in Payoneer. Direct one-click integrations are not available.
 
 ### Is there an API?
 There is no public API yet. We plan to release one for business accounts.
@@ -131,7 +131,7 @@ OTPs are sent by email. Check your spam folder and make sure the email on your a
 ### Can support reverse a completed transfer?
 No. A completed withdrawal cannot be reversed by us. If you sent money to the wrong account, contact your bank with the withdrawal reference.
 
-### Does Halcyon Pay give tax, legal or investment advice?
+### Does Tidepay give tax, legal or investment advice?
 No. We cannot advise on taxes, legal matters or investments, including how to report foreign income. Please speak to a qualified professional.
 
 ### Who handles disputes and chargebacks?

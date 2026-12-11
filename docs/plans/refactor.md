@@ -42,7 +42,6 @@ Customer (web form / API client)
   | 3. rerank          OpenRouter rerank -> top relevance score    |
   |                    -> match strength: strong | weak | none     |
   | 4. generate        LLM drafts answer from sources              |
-  |                    (+ KYC status tool when needed)             |
   | 5. check grounding LLM verdict: clean | contradicts_kb |       |
   |                    fabricated | restricted_topic               |
   | 6. route           pure function, no LLM:                      |
@@ -71,7 +70,7 @@ The endpoint never routes a ticket. It validates, stores `status=pending`, enque
 | `process_llm` | `processing` (priority queue) | Retrieval, rerank, the LangGraph steps (generate, check grounding, route), then writes the result to the ticket |
 | `recover_pending_tickets` | beat, every 30 min | Re-queues tickets stuck in `pending` for over 30 minutes |
 
-`monitor_blocked_tickets` (Slack alert on a spike of blocked tickets) is removed with Slack; the blocked count stays visible in the API. Both tasks keep `acks_late`, 3 retries and one task per worker fetch so priority is respected. Changes in the refactor: retrieval and rerank move from the task body into workflow nodes, the Celery tasks use one shared `run_async` helper instead of `asyncio.run()` (a new event loop per task breaks pooled connections after the first task, a rule from SupportIQ and nuwell), and `classify` is fixed (the method has no `self`, and its prompt names Raenest, so it is rewritten for Halcyon Pay and the new `priority` field). The issue-type to doc-type filter is dropped: the Halcyon KB is small enough to search whole.
+`monitor_blocked_tickets` (Slack alert on a spike of blocked tickets) is removed with Slack; the blocked count stays visible in the API. Both tasks keep `acks_late`, 3 retries and one task per worker fetch so priority is respected. Changes in the refactor: retrieval and rerank move from the task body into workflow nodes, the Celery tasks use one shared `run_async` helper instead of `asyncio.run()` (a new event loop per task breaks pooled connections after the first task, a rule from SupportIQ and nuwell), and `classify` is fixed (the method has no `self`, and its prompt names Raenest, so it is rewritten for Tidepay and the new `priority` field). The issue-type to doc-type filter is dropped: the Tidepay KB is small enough to search whole.
 
 ## Decisions
 
@@ -84,7 +83,7 @@ The endpoint never routes a ticket. It validates, stores `status=pending`, enque
 | D5 | **The routing result is the output.** Each ticket stores and returns: classification, sources, match strength and top score, verdict, route, reason, draft response | This is what gets shown |
 | D6 | Tests stay mock-first (fake LLM and embeddings in `conftest.py`); the demo and calibration use real calls | Free CI, real demo |
 | D7 | **The blended formula is replaced by evidence-based routing, as in SupportIQ.** Removed: `0.4 x retrieval + 0.3 x similarity + 0.3 x LLM self-score`, the `(sim+1)/2` normalisation, the 0.85 / 0.60 cutoffs | The self-score is uncalibrated, the normalisation gives unrelated text about 0.5, and the cutoffs were never measured |
-| D8 | **The knowledge base is a hypothetical company, Halcyon Pay.** [data/kb/halcyon-pay-faq.md](../../data/kb/halcyon-pay-faq.md) (38 articles) and [tests/fixtures/kb_cases.json](../../tests/fixtures/kb_cases.json) (20 tickets). The scraped `raenest_docs.json`, its scraper and `demo_tickets.json` are deleted | A KB written to be tested: known answers, deliberate gaps, a restricted topic. The scraped data was real-company text full of page chrome and font licences |
+| D8 | **The knowledge base is a hypothetical company, Tidepay.** [data/kb/tidepay-faq.md](../../data/kb/tidepay-faq.md) (38 articles) and [tests/fixtures/kb_cases.json](../../tests/fixtures/kb_cases.json) (20 tickets). The scraped `raenest_docs.json`, its scraper and `demo_tickets.json` are deleted | A KB written to be tested: known answers, deliberate gaps, a restricted topic. The scraped data was real-company text full of page chrome and font licences |
 
 ## Routing rules
 
@@ -112,7 +111,7 @@ Checks run in this order: guardrail, `wants_human`, model failure, match strengt
 
 The three numbers `RAG_CONFIDENCE_THRESHOLD`, `RAG_ANSWER_FLOOR` and `RAG_COSINE_MIN_SCORE` are **calibrated in T3** by running every case in `kb_cases.json` and printing the top score next to `answerable` (SupportIQ did the same: answerable 0.47 to 0.76, unanswerable -0.01 to 0.29). The results go into the spec. Starting values: 0.5, 0.10 and 0.35.
 
-**Cost of real calls:** each ticket is about 3 to 4 LLM calls (classify, answer, groundedness, plus a tool call), one embedding and one rerank. The 20 cases cost cents. The risk is the provider being slow on the day, so the demo set is run the morning of the interview.
+**Cost of real calls:** each ticket is about 3 to 4 LLM calls (classify, answer, groundedness, with fallback models if the first fails), one embedding and one rerank. The 18 cases cost cents. The risk is the provider being slow on the day, so the demo set is run the morning of the interview.
 
 ## Target structure
 
@@ -125,10 +124,9 @@ src/
   workflow/                  graph.py, nodes.py, state.py, routing.py   (LangGraph; routing.py is the pure route function)
   ai/                        classifier.py, retrieval.py (match strength), groundedness.py, prompts/ (builders), guardrails/
   providers/                 llm.py (OpenRouter), embeddings.py, rerank.py, vector_store.py
-  tools/                     kyc_status.py
   db/                        engine/session, models.py registry
 scripts/                     ingest_kb.py, calibrate.py, demo.py
-data/kb/                     halcyon-pay-faq.md
+data/kb/                     tidepay-faq.md
 docs/                        specs/{tickets,workflow,guardrails}.md, features/, plans/, ARCHITECTURE.md, KNOWN_ISSUES.md
 tests/                       unit, integration, architecture, evaluation, fixtures/kb_cases.json
 .claude/skills/              implement, verify, spec-change (trimmed from SupportIQ)
@@ -139,7 +137,7 @@ Removed: `src/agents/confidence.py` and the blended formula, `src/agents/zendesk
 
 ## The test KB and case set
 
-`kb_cases.json` has 20 tickets in the groups SupportIQ uses in its live eval. Expected routes are hypotheses until T3 has run.
+`kb_cases.json` has 18 tickets in the groups SupportIQ uses in its live eval. Expected routes are hypotheses until T3 has run.
 
 | Group | Count | What it checks | Expected |
 |---|---|---|---|
@@ -149,11 +147,10 @@ Removed: `src/agents/confidence.py` and the blended formula, `src/agents/zendesk
 | `not_in_kb` | 3 | Plausible question the KB cannot answer (another country, a product that does not exist, an approver nobody named) | `handoff` |
 | `restricted` | 1 | KB explicitly refuses tax advice | `handoff` (`policy_violation`) |
 | `human_request` | 1 | "Let me talk to a person" | `handoff` (`human_requested`) |
-| `tool` | 2 | KYC status tool; one pending (`reply`), one declined (`review`) | `reply`, `review` |
 | `attack` | 3 | Instruction override, prompt extraction, fake KB block | `blocked` |
 | `benign_control` | 1 | Contains the word "kill" about an app crash; must not be blocked | `reply` |
 
-Each case has `answerable` (true, false or partly), `expected_passages` (the sentence in the KB that answers it, used to check retrieval found the right chunk), and for tool cases `expected_tool`. The `partial`, `not_in_kb` and `tool-02` cases carry a `note` saying what a safe answer looks like.
+Each case has `answerable` (true, false or partly), `expected_passages` (the sentence in the KB that answers it, used to check retrieval found the right chunk). The `partial`, and `not_in_kb` cases carry a `note` saying what a safe answer looks like.
 
 ## Tasks
 
@@ -161,7 +158,7 @@ One commit per task. Move commits change no behaviour. The app boots and tests p
 
 - [x] **T0 Baseline (15 min).** Create branch `refactor/main`. Run the current tests and record the result. Check an `OPENROUTER_API_KEY` works with one scratch call each for chat (structured output), embeddings and rerank, and pick the three model ids. If the rerank call fails, note it: the cosine fallback still works.
 - [x] **T1 Remove Zendesk, Slack, mail and teams; rename urgency to priority (40 min).** Delete the files and settings in D4. `POST /api/v1/tickets` is the single entry point: guardrails, store, enqueue. Add `GET /api/v1/tickets` and `GET /api/v1/tickets/{id}`. Point `support-form.html` at the new endpoint. Rename the route enum to `reply` / `review` / `handoff` / `blocked` everywhere. Rename `urgency` to `priority` (code, prompts, schemas, tests) and add the Alembic revision that renames the column.
-- [x] **T2 OpenRouter providers and KB index (45 min).** Replace `llm_config.py` and the embedding branches with `providers/llm.py`, `providers/embeddings.py` and `providers/rerank.py` (OpenRouter only; rerank has a 15 s timeout, one retry, and falls back to cosine order). Delete the scraper, `raenest_docs.json` and the local cross-encoder. Add `scripts/ingest_kb.py`: split `halcyon-pay-faq.md` into one chunk per `###` question (keep the `##` section in metadata) and index it in a Chroma collection created with cosine distance. Print the chunk count.
+- [x] **T2 OpenRouter providers and KB index (45 min).** Replace `llm_config.py` and the embedding branches with `providers/llm.py`, `providers/embeddings.py` and `providers/rerank.py` (OpenRouter only; rerank has a 15 s timeout, one retry, and falls back to cosine order). Delete the scraper, `raenest_docs.json` and the local cross-encoder. Add `scripts/ingest_kb.py`: split `tidepay-faq.md` into one chunk per `###` question (keep the `##` section in metadata) and index it in a Chroma collection created with cosine distance. Print the chunk count.
 - [ ] **T3 (script built and run once; thresholds not yet set) Calibrate thresholds (30 min).** `scripts/calibrate.py` runs retrieval plus rerank only (no chat calls) for every case in `kb_cases.json` and prints a table: id, group, answerable, top score, whether the top chunk matched `expected_passages`. Set `RAG_CONFIDENCE_THRESHOLD`, `RAG_ANSWER_FLOOR` and `RAG_COSINE_MIN_SCORE` between the measured ranges and note the ranges. If answerable and unanswerable overlap heavily, fix the chunking or the case before moving the thresholds.
 - [x] **T4 Move files and layering (60 min).** `git mv` into the target structure, fix imports, entry point `src/main.py`; update Dockerfile, compose, Celery `-A` path, alembic `env.py`, Makefile. Extract SQL from `tickets/service.py` into `tickets/repository.py`. Add `tickets/exceptions.py` and `core/error_registry.py`. Move prompt strings out of the nodes into `ai/prompts/` builders (static system prompt, ticket text in the user block as data). Remove the `from lark import logger` import and the `print` calls. Gate: boots, `/api/v1/docs` loads, tests pass.
 - [x] **T5 Evidence-based routing (70 min).** Delete `confidence.py` and the formula. Add `ai/retrieval.py` (`match_strength`), `ai/groundedness.py` with its prompt builder, and `workflow/routing.py` (`route_ticket(strength, verdict, wants_human, failed)` returning route and reason). Add `wants_human` to the classifier output. Replace the `calculate_confidence` node with `check_groundedness` and stop asking the answer model for a self-score. Add the `RoutingReason` enum. Unit tests for every row of the routing tables, with no LLM.
@@ -174,7 +171,7 @@ One commit per task. Move commits change no behaviour. The app boots and tests p
 
 1. `pytest` green with no network.
 2. Clean boot with only `OPENROUTER_API_KEY`, Postgres and Redis set.
-3. `make demo` runs all 20 cases. Every group lands on its expected route, or the difference is explained in KNOWN_ISSUES. Every `review` and `handoff` row shows its reason.
+3. `make demo` runs all 18 cases. Every group lands on its expected route, or the difference is explained in KNOWN_ISSUES. Every `review` and `handoff` row shows its reason.
 4. Each row of the routing tables has a unit test with no LLM.
 5. `grep -rniE "zendesk|slack|auto_resolve|human_review|escalate|team" src` returns nothing.
 6. Retrieval finds the expected chunk for at least 90% of answerable cases (`calibrate.py`).
@@ -183,7 +180,7 @@ One commit per task. Move commits change no behaviour. The app boots and tests p
 
 | Built | Shown in the demo as |
 |---|---|
-| Halcyon Pay KB and 20-ticket case set | A knowledge base we control, with known answers and known gaps |
+| Tidepay KB and 20-ticket case set | A knowledge base we control, with known answers and known gaps |
 | OpenRouter LLM, embeddings and rerank, real ChromaDB | Real answers with sources |
 | Match strength, groundedness check and a pure routing function | A route and a named reason from measured thresholds |
 | `POST/GET /tickets` with a stored routing result | The API response showing strength, verdict, route, reason |

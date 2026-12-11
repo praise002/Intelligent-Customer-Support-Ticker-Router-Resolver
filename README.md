@@ -9,7 +9,7 @@ Submit a support ticket. A background worker classifies it, searches a knowledge
 | `handoff` | The system should not answer. A person takes the ticket |
 | `blocked` | Rejected by the input checks before any model call (not a routing choice) |
 
-The demo knowledge base is **Halcyon Pay**, a made-up cross-border payments app. It has known answers, known gaps and one restricted topic, so every test ticket has a right route. FastAPI, Celery, Postgres, ChromaDB, LangGraph, and OpenRouter for chat, embeddings and rerank.
+The demo knowledge base is **Tidepay**, a made-up cross-border payments app. It has known answers, known gaps and one restricted topic, so every test ticket has a right route. FastAPI, Celery, Postgres, ChromaDB, LangGraph, and OpenRouter for chat, embeddings and rerank.
 
 ## How a ticket is routed
 
@@ -21,7 +21,7 @@ Celery worker: classify          issue type, priority, wants_human          (que
 Celery worker: workflow          (queue: processing, priority queue: high first)
    1. retrieve    ChromaDB top 10 chunks
    2. rerank      OpenRouter rerank -> top score -> match strength: strong | weak | none
-   3. generate    LLM drafts an answer from the sources (KYC status tool when needed)
+   3. generate    LLM drafts an answer from the top 3 sources
    4. check       LLM verdict on the draft: clean | contradicts_kb | fabricated | restricted_topic
    5. route       pure function, no LLM
 GET /api/v1/tickets/{id}         route, reason, strength, score, verdict, sources, draft
@@ -55,12 +55,12 @@ Responses use `{status, message, data}`; errors use `{status: "failure", message
 ```bash
 cp .env.example .env          # set OPENROUTER_API_KEY
 make up                       # Postgres, Redis, API, worker, beat
-make ingest                   # index data/kb/halcyon-pay-faq.md into ChromaDB
+make ingest                   # index data/kb/tidepay-faq.md into ChromaDB
 make calibrate                # print scores per test ticket and the answerable/unanswerable ranges
-make demo                     # post the 20 test tickets and print the routing table
+make demo                     # post the 18 test tickets and print the routing table
 ```
 
-Open http://localhost:8000/api/v1/docs. `data/kb/halcyon-pay-faq.md` is the knowledge base and `tests/fixtures/kb_cases.json` the 20 test tickets (KB answers, paraphrases, partial answers, questions the KB cannot answer, a restricted topic, a request for a human, the KYC tool, attacks, and a benign control that contains the word "kill").
+Open http://localhost:8000/api/v1/docs. `data/kb/tidepay-faq.md` is the knowledge base and `tests/fixtures/kb_cases.json` the 18 test tickets (KB answers, paraphrases, partial answers, questions the KB cannot answer, a restricted topic, a request for a human, attacks, and a benign control that contains the word "kill").
 
 Without Docker: start Postgres and Redis, set `DATABASE_URL` and `REDIS_URL`, then `make migrate`, `make serve` and `make worker`. `support-form.html` is a small web form that posts to the API.
 
@@ -75,7 +75,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-65 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 20 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
+66 tests, none of which call a real model: routing table rows, retrieval strength, guardrails against all 18 cases, knowledge base loading, API behaviour with fake model, store and reranker, and architecture tests that enforce the layering (routers never import repositories, services build no SQL, AI and workflow code never touch the database layer). Tests are named by acceptance id (`test_ac_wf_01_...`) and map to the specs in `docs/specs/`.
 
 ## Project layout
 
@@ -87,9 +87,8 @@ src/
   workflow/          LangGraph graph, nodes, state, pure routing function
   ai/                classifier, retrieval (match strength), groundedness check, prompt builders, guardrails
   providers/         OpenRouter chat / embeddings / rerank, Chroma store, KB loader
-  tools/             KYC status tool (mock data)
 scripts/             ingest_kb.py, calibrate.py, demo.py
-data/kb/             the Halcyon Pay knowledge base
+data/kb/             the Tidepay knowledge base
 docs/                specs, features, plans, architecture, known issues
 ```
 

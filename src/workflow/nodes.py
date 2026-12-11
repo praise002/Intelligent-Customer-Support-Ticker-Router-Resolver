@@ -5,7 +5,6 @@ from src.ai.prompts.answer import build_answer_messages
 from src.ai.retrieval import gather_evidence
 from src.core.config import settings
 from src.tickets.enums import MatchStrength
-from src.tools.kyc_status import check_kyc_status
 from src.workflow.deps import Deps
 from src.workflow.routing import route_ticket
 from src.workflow.state import TicketState
@@ -43,13 +42,10 @@ def make_nodes(deps: Deps):
 
     async def generate(state: TicketState) -> TicketState:
         try:
-            completion = await deps.llm.complete(
-                build_answer_messages(
-                    state["subject"], state["description"], state["email"], state["source_texts"]
-                ),
-                tools=[check_kyc_status],
+            draft = await deps.llm.complete(
+                build_answer_messages(state["subject"], state["description"], state["source_texts"])
             )
-            return {"draft": completion.text, "tool_results": completion.tool_results}
+            return {"draft": draft}
         except Exception as exc:
             logger.exception("answer generation failed")
             return {"failed": True, "error": type(exc).__name__}
@@ -61,7 +57,6 @@ def make_nodes(deps: Deps):
             state["description"],
             state["draft"] or "",
             state["source_texts"],
-            state.get("tool_results", []),
         )
         return {"verdict": verdict}
 

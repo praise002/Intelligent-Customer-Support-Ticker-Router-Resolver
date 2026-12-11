@@ -13,7 +13,7 @@ Redis (Celery broker)
    |                              then queues process_ticket with priority weight (10 / 5 / 1)
    |-- queue processing (priority) --> task process_ticket : LangGraph workflow
    v
-LangGraph:  retrieve (Chroma) -> rerank (OpenRouter) -> generate (LLM + KYC tool)
+LangGraph:  retrieve (Chroma) -> rerank (OpenRouter) -> generate (LLM)
             -> check_grounding (LLM) -> route (pure function)
    v
 Postgres: route, reason, strength, score, verdict, sources, draft
