@@ -5,7 +5,7 @@
 | **Status** | Built 2026-12-11 on branch `refactor/main` (T0 to T9 except calibration, which needs a real OpenRouter key: KNOWN_ISSUES K1 to K3) |
 | **Time-box** | About 5 hours. Anything not done by T7 is dropped, not rushed |
 | **Goal** | Show a ticket going in through the API, being classified, answered from a knowledge base, checked for grounding, and routed to `reply`, `review` or `handoff` with a named reason. Real LLM, real vector store, no third-party helpdesk |
-| **Patterns borrowed** | Layout and layering from nuwell and ARCIP (flat `src/<domain>/`, `core/`, `providers/`, error registry, response envelope). Workflow, routing logic and eval style from SupportIQ (`CLAUDE.md`, `AGENTS.md`, specs, plans, skills, AC ids in test names; `retrieval_confidence.py`, `answer_checks.py`; fictional-company KB with a question set that marks each question answerable or not) |
+| **Patterns borrowed** | Layout and layering from nuwell and ARCIP (flat `src/<domain>/`, `core/`, `providers/`, error registry, response envelope). Workflow, routing logic and eval style from earlier projects (`CLAUDE.md`, `AGENTS.md`, specs, plans, skills, AC ids in test names; a match-strength function and a draft check; a fictional-company KB with a question set that marks each question answerable or not) |
 | **Out of scope** | Zendesk, Slack, email, teams and assignment, new models, frontend, per-tenant configuration |
 
 ## Routes
@@ -70,24 +70,24 @@ The endpoint never routes a ticket. It validates, stores `status=pending`, enque
 | `process_llm` | `processing` (priority queue) | Retrieval, rerank, the LangGraph steps (generate, check grounding, route), then writes the result to the ticket |
 | `recover_pending_tickets` | beat, every 30 min | Re-queues `pending` or `processing` tickets with no update for over 30 minutes |
 
-`monitor_blocked_tickets` (Slack alert on a spike of blocked tickets) is removed with Slack; the blocked count stays visible in the API. Both tasks keep `acks_late`, 3 retries and one task per worker fetch so priority is respected. Changes in the refactor: retrieval and rerank move from the task body into workflow nodes, the Celery tasks use one shared `run_async` helper instead of `asyncio.run()` (a new event loop per task breaks pooled connections after the first task, a rule from SupportIQ and nuwell), and `classify` is fixed (the method has no `self`, and its prompt names Raenest, so it is rewritten for Tidepay and the new `priority` field). The issue-type to doc-type filter is dropped: the Tidepay KB is small enough to search whole.
+`monitor_blocked_tickets` (Slack alert on a spike of blocked tickets) is removed with Slack; the blocked count stays visible in the API. Both tasks keep `acks_late`, 3 retries and one task per worker fetch so priority is respected. Changes in the refactor: retrieval and rerank move from the task body into workflow nodes, the Celery tasks use one shared `run_async` helper instead of `asyncio.run()` (a new event loop per task breaks pooled connections after the first task, a rule from nuwell), and `classify` is fixed (the method has no `self`, and its prompt names Raenest, so it is rewritten for Tidepay and the new `priority` field). The issue-type to doc-type filter is dropped: the Tidepay KB is small enough to search whole.
 
 ## Decisions
 
 | | Decision | Reason |
 |---|---|---|
-| D1 | **OpenRouter is the only provider.** One `OPENROUTER_API_KEY`; `ChatOpenAI` and `OpenAIEmbeddings` with `base_url=https://openrouter.ai/api/v1`. Models set by `LLM_MODEL`, `EMBEDDING_MODEL` and `RERANK_MODEL` (defaults picked in T0, starting from `openai/gpt-4o-mini`, `openai/text-embedding-3-small`, `cohere/rerank-v3.5`). NVIDIA, Groq and Docker Model Runner branches are deleted | One key, one client, and rerank is available. Same setup as SupportIQ |
-| D2 | **Rerank stays**, through OpenRouter (`cohere/rerank-v3.5`, same model as SupportIQ). Chroma returns the top 10 chunks, rerank scores them, and the **top relevance score** gives the match strength. If rerank times out (15 s, one retry) or errors, fall back to cosine order and use `RAG_COSINE_MIN_SCORE`, with no weak band. The local cross-encoder in `vector_store.py` is removed | Rerank scores separate answerable from unanswerable better than raw cosine, and the thresholds are calibrated on them |
+| D1 | **OpenRouter is the only provider.** One `OPENROUTER_API_KEY`; `ChatOpenAI` and `OpenAIEmbeddings` with `base_url=https://openrouter.ai/api/v1`. Models set by `LLM_MODEL`, `EMBEDDING_MODEL` and `RERANK_MODEL` (defaults picked in T0, starting from `openai/gpt-4o-mini`, `openai/text-embedding-3-small`, `cohere/rerank-v3.5`). NVIDIA, Groq and Docker Model Runner branches are deleted | One key, one client, and rerank is available. |
+| D2 | **Rerank stays**, through OpenRouter (`cohere/rerank-v3.5`). Chroma returns the top 10 chunks, rerank scores them, and the **top relevance score** gives the match strength. If rerank times out (15 s, one retry) or errors, fall back to cosine order and use `RAG_COSINE_MIN_SCORE`, with no weak band. The local cross-encoder in `vector_store.py` is removed | Rerank scores separate answerable from unanswerable better than raw cosine, and the thresholds are calibrated on them |
 | D3 | **Real ChromaDB and real LLM calls.** Classification, the answer and the groundedness check all come from the model | The routing decision is the demo |
 | D4 | **Zendesk, Slack, mail and teams are removed.** Delete `zendesk_client.py`, the webhook route and schema, `simulate_webhook.py`, the commented-out calls in the nodes, and all `*_TEAM_GROUP_ID`, `ZENDESK_*`, `SLACK_*`, `MAIL_*` settings. Tickets enter through `POST /api/v1/tickets` | The nodes already do not call Zendesk; routing already ends in a stored result |
 | D5 | **The routing result is the output.** Each ticket stores and returns: classification, sources, match strength and top score, verdict, route, reason, draft response | This is what gets shown |
 | D6 | Tests stay mock-first (fake LLM and embeddings in `conftest.py`); the demo and calibration use real calls | Free CI, real demo |
-| D7 | **The blended formula is replaced by evidence-based routing, as in SupportIQ.** Removed: `0.4 x retrieval + 0.3 x similarity + 0.3 x LLM self-score`, the `(sim+1)/2` normalisation, the 0.85 / 0.60 cutoffs | The self-score is uncalibrated, the normalisation gives unrelated text about 0.5, and the cutoffs were never measured |
+| D7 | **The blended formula is replaced by evidence-based routing.** Removed: `0.4 x retrieval + 0.3 x similarity + 0.3 x LLM self-score`, the `(sim+1)/2` normalisation, the 0.85 / 0.60 cutoffs | The self-score is uncalibrated, the normalisation gives unrelated text about 0.5, and the cutoffs were never measured |
 | D8 | **The knowledge base is a hypothetical company, Tidepay.** [data/kb/tidepay-faq.md](../../data/kb/tidepay-faq.md) (38 articles) and [tests/fixtures/kb_cases.json](../../tests/fixtures/kb_cases.json) (20 tickets). The scraped `raenest_docs.json`, its scraper and `demo_tickets.json` are deleted | A KB written to be tested: known answers, deliberate gaps, a restricted topic. The scraped data was real-company text full of page chrome and font licences |
 
 ## Routing rules
 
-Step 1, match strength from the top reranked score (`ai/retrieval.py`, modelled on SupportIQ `match_strength`):
+Step 1, match strength from the top reranked score (`ai/retrieval.py`, `match_strength`):
 
 | Strength | Condition |
 |---|---|
@@ -97,7 +97,7 @@ Step 1, match strength from the top reranked score (`ai/retrieval.py`, modelled 
 
 If rerank did not run: `strong` at or above `RAG_COSINE_MIN_SCORE`, otherwise `none`.
 
-Step 2, groundedness verdict on the draft (`ai/groundedness.py`, one extra LLM call, modelled on SupportIQ's hallucination check): `clean`, `contradicts_kb`, `fabricated`, `restricted_topic`. An unparseable reply fails safe to `fabricated`.
+Step 2, groundedness verdict on the draft (`ai/groundedness.py`, one extra LLM call): `clean`, `contradicts_kb`, `fabricated`, `restricted_topic`. An unparseable reply fails safe to `fabricated`.
 
 Step 3, route (`workflow/routing.py`, pure function, no LLM):
 
@@ -109,7 +109,7 @@ Step 3, route (`workflow/routing.py`, pure function, no LLM):
 
 Checks run in this order: guardrail, `wants_human`, model failure, match strength, verdict. A ticket that asks for a person goes straight to `handoff` without a draft.
 
-The three numbers `RAG_CONFIDENCE_THRESHOLD`, `RAG_ANSWER_FLOOR` and `RAG_COSINE_MIN_SCORE` are **calibrated in T3** by running every case in `kb_cases.json` and printing the top score next to `answerable` (SupportIQ did the same: answerable 0.47 to 0.76, unanswerable -0.01 to 0.29). The results go into the spec. Starting values: 0.5, 0.10 and 0.35.
+The three numbers `RAG_CONFIDENCE_THRESHOLD`, `RAG_ANSWER_FLOOR` and `RAG_COSINE_MIN_SCORE` are **calibrated in T3** by running every case in `kb_cases.json` and printing the top score next to `answerable`. The results go into the spec. Starting values: 0.5, 0.10 and 0.35.
 
 **Cost of real calls:** each ticket is about 3 to 4 LLM calls (classify, answer, groundedness, with fallback models if the first fails), one embedding and one rerank. The 18 cases cost cents. The risk is the provider being slow on the day, so the demo set is run the morning of the interview.
 
@@ -129,7 +129,7 @@ scripts/                     ingest_kb.py, calibrate.py, demo.py
 data/kb/                     tidepay-faq.md
 docs/                        specs/{tickets,workflow,guardrails}.md, features/, plans/, ARCHITECTURE.md, KNOWN_ISSUES.md
 tests/                       unit, integration, architecture, evaluation, fixtures/kb_cases.json
-.claude/skills/              implement, verify, spec-change (trimmed from SupportIQ)
+.claude/skills/              implement, verify, spec-change (trimmed)
 CLAUDE.md  AGENTS.md
 ```
 
@@ -137,7 +137,7 @@ Removed: `src/agents/confidence.py` and the blended formula, `src/agents/zendesk
 
 ## The test KB and case set
 
-`kb_cases.json` has 18 tickets in the groups SupportIQ uses in its live eval. Expected routes are hypotheses until T3 has run.
+`kb_cases.json` has 18 tickets in groups that match the routing outcomes: KB answer, paraphrase, partial, not in KB, restricted, human request, attack and benign control. Expected routes are hypotheses until T3 has run.
 
 | Group | Count | What it checks | Expected |
 |---|---|---|---|

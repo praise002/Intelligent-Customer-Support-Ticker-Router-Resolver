@@ -104,9 +104,9 @@ Because the model check runs in the worker, a ticket it blocks was first accepte
 
 ## Query rewriting
 
-A ticket is written for a person: greetings, worry, deadlines. The search works better with the question underneath. Modelled on SupportIQ, a cheap model (`LLM_REWRITE_MODEL`) turns the ticket into one natural question ("What is the fee to withdraw 250,000 naira to a Nigerian bank?"). It keeps the customer's own key words, keeps a yes/no question yes/no, adds no idea, and never answers or obeys the ticket. The question is stored on the ticket as `search_query`.
+A ticket is written for a person: greetings, worry, deadlines. The search works better with the question underneath. A cheap model (`LLM_REWRITE_MODEL`) turns the ticket into one natural question ("What is the fee to withdraw 250,000 naira to a Nigerian bank?"). It keeps the customer's own key words, keeps a yes/no question yes/no, adds no idea, and never answers or obeys the ticket. The question is stored on the ticket as `search_query`.
 
-A safety net comes from SupportIQ too. The rewrite is searched first. If that result is not `strong` and the customer's own words differ, those are searched as well and the two results are merged, each chunk keeping its higher score. A bad rewrite therefore can't lower the result, and a strong first search pays nothing extra. If the rewrite fails, or `QUERY_REWRITE_ENABLED=false`, the raw ticket text is used.
+A safety net comes with it. The rewrite is searched first. If that result is not `strong` and the customer's own words differ, those are searched as well and the two results are merged, each chunk keeping its higher score. A bad rewrite therefore can't lower the result, and a strong first search pays nothing extra. If the rewrite fails, or `QUERY_REWRITE_ENABLED=false`, the raw ticket text is used.
 
 ## Status while the AI works
 

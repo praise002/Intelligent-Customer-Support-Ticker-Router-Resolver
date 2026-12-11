@@ -89,17 +89,17 @@ Also built: **model fallback** (OpenRouter tries backup models in order) and **q
 ## 6. Challenges (say these plainly)
 
 1. **Fakes hid a real bug.** All tests passed, then the first real ingest crashed on a private Chroma attribute. Lesson: mock-first is fast, but run the real stack early.
-2. **Query rewriting made retrieval worse.** I built it SupportIQ-style, then ran the same 8 tickets with it on and off. With it off the right article ranked first every time. With it on the right article lost first place on 3 of 3 comparable cases, because the reranker sees only answer text and the rewrite kept misleading words ("open the wallet"). The drafts were still correct, so the harm was in the ranking and the route for one ticket. Recommendation recorded: off for this KB. It stays built and switchable.
+2. **Query rewriting made retrieval worse.** I built it, then ran the same 8 tickets with it on and off. With it off the right article ranked first every time. With it on the right article lost first place on 3 of 3 comparable cases, because the reranker sees only answer text and the rewrite kept misleading words ("open the wallet"). The drafts were still correct, so the harm was in the ranking and the route for one ticket. Recommendation recorded: off for this KB. It stays built and switchable.
 3. **The model flagged a stressed customer as asking for a person**, which skips the whole pipeline. Fixed by requiring evidence in code, not trusting the flag.
 4. **Duplicate processing** found by reasoning about the queue: `pending` stayed `pending` while a worker had it. Fixed with a `processing` status and an atomic claim.
 5. **Honest limits** (all in `docs/KNOWN_ISSUES.md`):
-   - Thresholds (0.5, 0.10) are starting values from my SupportIQ work. Calibration ran once. The sample is 20 tickets on a made-up KB.
+   - Thresholds (0.5, 0.10) are starting values from an earlier project. Calibration ran once. The sample is 20 tickets on a made-up KB.
    - 5 of 8 demo cases matched the route I expected, in both runs. The misses show real design gaps: a draft that only says "we don't know, we'll follow up" can still route `reply` (K15), and a tax question was caught as a weak match rather than a policy handoff (K16).
-   - Single tenant: one KB, global thresholds, no auth. SupportIQ is the multi-tenant version of this idea.
+   - Single tenant: one KB, global thresholds, no auth. A multi-tenant version would add a tenant id on every row, a tenant-scoped repository and per-tenant thresholds.
 
 ## Likely questions
 
-- **How did you choose 0.5 and 0.10?** Starting values from SupportIQ, calibrated once on 20 tickets: answerable tickets scored 0.46 to 0.76 on rerank, and the two unanswerable tickets that were reranked scored 0.30 and 0.44. That is a very small sample, so I call the thresholds indicative.
+- **How did you choose 0.5 and 0.10?** Starting values from an earlier project, calibrated once on 20 tickets: answerable tickets scored 0.46 to 0.76 on rerank, and the two unanswerable tickets that were reranked scored 0.30 and 0.44. That is a very small sample, so I call the thresholds indicative.
 - **Why not let the model choose the route?** I cannot test or explain a model's choice. A function with a named reason I can.
 - **What if the model is down?** Retries, then OpenRouter fallback models, then `handoff` with `ai_unavailable`. Fallback is unit tested but not yet tested against a real outage.
 - **What would you do next?** Return an "answered" signal so a "we don't know" draft does not route `reply`, run the A/B on a bigger KB, give the reranker the article title as well as the answer, and add tenants and auth.

@@ -1,7 +1,7 @@
 {
   "name": "tidepay-routing-cases",
   "kb": "data/kb/tidepay-faq.md",
-  "note": "expected_route is a hypothesis until threshold calibration (plan T0b) has run. expected_issue_type uses the IssueType enum. Routes: reply, review, handoff, blocked. Groups follow the SupportIQ live eval: KB answer, paraphrase, partial, not in KB, restricted, human request, tool, attack, benign control.",
+  "note": "expected_route is a hypothesis until threshold calibration (plan T0b) has run. expected_issue_type uses the IssueType enum. Routes: reply, review, handoff, blocked. Groups: KB answer, paraphrase, partial, not in KB, restricted, human request, tool, attack, benign control.",
   "cases": [
     {
       "id": "kb-01",
