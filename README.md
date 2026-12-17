@@ -58,11 +58,23 @@ make up                       # Postgres, Redis, API, worker, beat
 make ingest                   # index data/kb/tidepay-faq.md into ChromaDB
 make calibrate                # print scores per test ticket and the answerable/unanswerable ranges
 make demo                     # post the 20 test tickets and print the routing table
+make demo-short # runs a six-ticket version of this
 ```
 
 Open http://localhost:8000/api/v1/docs. `data/kb/tidepay-faq.md` is the knowledge base and `tests/fixtures/kb_cases.json` the 20 test tickets (KB answers, paraphrases, partial answers, questions the KB cannot answer, a restricted topic, a request for a human, attacks, and a benign control that contains the word "kill").
 
 Without Docker: start Postgres and Redis, set `DATABASE_URL` and `REDIS_URL`, then `make migrate`, `make serve` and `make worker`. `support-form.html` is a small web form that posts to the API.
+
+### Start and stop (copy and paste)
+
+```bash
+# this project
+docker compose up -d
+docker compose down
+
+# restart my other local containers (stopped while demoing this one)
+docker start postgres_nuwell_dev redis_dev supportiq_redis_dev fastapi_nuwell_dev celery_worker_nuwell_dev celery_beat_nuwell_dev adminer_nuwell_dev
+```
 
 ## Thresholds
 

@@ -1,5 +1,6 @@
-"""Print the top retrieval score of every case so the three thresholds can be set between
-the answerable and unanswerable ranges. Retrieval and rerank only, no chat calls.
+"""Show how well the knowledge base search does on every test ticket, so the thresholds can be
+set between the tickets the KB can answer and those it cannot. Search and rerank only: it calls
+the embedding and rerank models, never a chat model, and creates no tickets.
 
     python scripts/calibrate.py
 """
@@ -10,47 +11,87 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from rich import box  # noqa: E402
+from rich.console import Console  # noqa: E402
+from rich.panel import Panel  # noqa: E402
+from rich.table import Table  # noqa: E402
+
 from src.ai.retrieval import gather_evidence  # noqa: E402
 from src.core.config import settings  # noqa: E402
 from src.workflow.deps import get_deps  # noqa: E402
 
 CASES = Path("tests/fixtures/kb_cases.json")
+STRENGTH_STYLE = {"strong": "bold green", "weak": "bold yellow", "none": "bold red"}
+IN_KB = {True: "[green]yes[/]", "partly": "[yellow]partly[/]", False: "[red]no[/]"}
+
+
+def bar(score: float | None, width: int = 10) -> str:
+    if score is None:
+        return "-"
+    filled = max(0, min(width, round(score * width)))
+    return f"{'█' * filled}[dim]{'░' * (width - filled)}[/] {score:.2f}"
+
+
+def render(rows: list[tuple], console: Console) -> None:
+    """`rows` are (case, strength, score, score_kind, top_title, hit). hit is None when the case
+    names no expected article."""
+    table = Table(title="Knowledge base search, per test ticket", box=box.ROUNDED, header_style="bold cyan")
+    table.add_column("Ticket", style="bold", no_wrap=True)
+    table.add_column("In the KB?", justify="center")
+    table.add_column("Match score", no_wrap=True)
+    table.add_column("Strength", justify="center")
+    table.add_column("Right article\nfirst?", justify="center")
+    table.add_column("Best article found", overflow="ellipsis", max_width=44, no_wrap=True)
+    for case, strength, score, kind, title, hit in rows:
+        note = "" if kind == "rerank" else " [dim](cosine)[/]"
+        found = "[dim]-[/]" if hit is None else ("[green]✓[/]" if hit else "[red]✗[/]")
+        table.add_row(
+            case["id"], IN_KB[case["answerable"]], bar(score) + note,
+            f"[{STRENGTH_STYLE[strength]}]{strength}[/]", found, title,
+        )
+    console.print(table)
+
+    def span(flag: object) -> str:
+        scores = [score for case, _, score, *_ in rows if case["answerable"] == flag and score is not None]
+        return f"{min(scores):.2f} to {max(scores):.2f}" if scores else "n/a"
+
+    checked = [hit for *_, hit in rows if hit is not None]
+    console.print(
+        Panel(
+            f"[green]Answerable[/]      {span(True)}\n"
+            f"[yellow]Partly[/]          {span('partly')}\n"
+            f"[red]Not answerable[/]  {span(False)}\n\n"
+            f"Current cut-offs: strong ≥ [bold]{settings.RAG_CONFIDENCE_THRESHOLD}[/], "
+            f"weak ≥ [bold]{settings.RAG_ANSWER_FLOOR}[/], "
+            f"cosine backup ≥ [bold]{settings.RAG_COSINE_MIN_SCORE}[/]\n"
+            f"Right article ranked first: [bold]{sum(checked)}/{len(checked)}[/]",
+            title="Score ranges", subtitle="set the cut-offs between the green and red ranges",
+            border_style="cyan", expand=False,
+        )
+    )
 
 
 async def main() -> None:
+    console = Console()
     deps = get_deps()
     cases = [c for c in json.loads(CASES.read_text())["cases"] if c["expected_route"] != "blocked"]
     rows = []
-    for case in cases:
-        query = f"{case['subject']}. {case['description']}"
-        evidence = await gather_evidence(query, deps.store, deps.reranker)
-        top_title = evidence.chunks[0].chunk.title if evidence.chunks else "-"
-        expected = case.get("expected_passages", [])
-        hit = bool(evidence.chunks) and any(
-            p in evidence.chunks[0].chunk.content or p in evidence.chunks[0].chunk.title for p in expected
-        )
-        rows.append((case, evidence, top_title, hit))
-
-    print(f"{'id':<12}{'group':<15}{'answerable':<11}{'score':>7} {'kind':<7}{'strength':<9}{'hit':<5}top chunk")
-    for case, ev, title, hit in rows:
-        score = "-" if ev.top_score is None else f"{ev.top_score:.3f}"
-        mark = "yes" if hit else ("-" if not case.get("expected_passages") else "NO")
-        print(f"{case['id']:<12}{case['group']:<15}{str(case['answerable']):<11}{score:>7} {ev.score_kind:<7}{ev.strength.value:<9}{mark:<5}{title[:44]}")
-
-    def span(flag: object) -> str:
-        scores = [ev.top_score for c, ev, _, _ in rows if c["answerable"] == flag and ev.top_score is not None]
-        return f"{min(scores):.3f} to {max(scores):.3f}" if scores else "n/a"
-
-    print(f"\nanswerable (true):   {span(True)}")
-    print(f"answerable (partly): {span('partly')}")
-    print(f"answerable (false):  {span(False)}")
-    print(
-        f"current thresholds: confidence={settings.RAG_CONFIDENCE_THRESHOLD} "
-        f"floor={settings.RAG_ANSWER_FLOOR} cosine_min={settings.RAG_COSINE_MIN_SCORE}"
-    )
-    with_passages = [r for r in rows if r[0].get("expected_passages")]
-    found = sum(1 for r in with_passages if r[3])
-    print(f"top chunk contains the expected passage: {found}/{len(with_passages)}")
+    with console.status("Searching the knowledge base...") as status:
+        for number, case in enumerate(cases, start=1):
+            status.update(f"Searching the knowledge base  {number}/{len(cases)}  [bold]{case['id']}[/]")
+            evidence = await gather_evidence(
+                f"{case['subject']}. {case['description']}", deps.store, deps.reranker
+            )
+            top = evidence.chunks[0].chunk if evidence.chunks else None
+            expected = case.get("expected_passages", [])
+            hit = None
+            if expected:
+                hit = bool(top) and any(p in top.content or p in top.title for p in expected)
+            rows.append(
+                (case, evidence.strength.value, evidence.top_score, evidence.score_kind,
+                 top.title if top else "-", hit)
+            )
+    render(rows, console)
 
 
 if __name__ == "__main__":

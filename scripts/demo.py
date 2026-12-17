@@ -11,6 +11,11 @@ import time
 from pathlib import Path
 
 import httpx
+from rich import box
+from rich.console import Console
+from rich.markup import escape
+from rich.panel import Panel
+from rich.table import Table
 
 CASES = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "kb_cases.json"
 TIMEOUT_SECONDS = 120
@@ -26,44 +31,101 @@ def wait_for_result(client: httpx.Client, ticket_id: str) -> dict:
     return {"status": "timeout"}
 
 
+ROUTE_STYLE = {"reply": "green", "review": "yellow", "handoff": "magenta", "blocked": "red"}
+STRENGTH_STYLE = {"strong": "green", "weak": "yellow", "none": "red"}
+
+
+def badge(route: str) -> str:
+    colour = ROUTE_STYLE.get(route, "white")
+    return f"[bold black on {colour}] {route.upper()} [/]"
+
+
+def match_text(data: dict) -> str:
+    strength = data.get("match_strength")
+    if not strength:
+        return "[dim]not searched[/]"
+    score = "" if data.get("top_score") is None else f" {data['top_score']:.2f}"
+    return f"[{STRENGTH_STYLE.get(strength, 'white')}]{strength}[/]{score}"
+
+
+def render_ticket(case: dict, data: dict, console: Console) -> None:
+    """One card per ticket: what came in, what was decided and why."""
+    route = data.get("route") or data.get("status")
+    lines = [f"[dim]Ticket[/]    {escape(case['subject'])}"]
+    if data.get("search_query"):
+        lines.append(f"[dim]Searched[/]  {escape(data['search_query'])}")
+    if data.get("sources"):
+        lines.append(f"[dim]Article[/]   {escape(data['sources'][0]['title'])}")
+    lines.append(f"[dim]Why[/]       {escape(data.get('explanation') or '-')}")
+    if data.get("draft_response"):
+        lines.append("")
+        lines.append(f"[italic]{escape(data['draft_response'][:600])}[/]")
+    console.print(
+        Panel(
+            "\n".join(lines),
+            title=f"{case['id']}  {badge(route)}",
+            title_align="left",
+            border_style=ROUTE_STYLE.get(route, "white"),
+        )
+    )
+
+
+def summary_table(results: list[tuple[dict, dict]]) -> Table:
+    table = Table(title="Routing results", box=box.ROUNDED, header_style="bold cyan")
+    for column in ("Ticket", "Issue", "Priority", "Match", "Verdict", "Route", "Reason", "Expected"):
+        table.add_column(column, no_wrap=column in ("Ticket", "Route"))
+    for case, data in results:
+        route = data.get("route") or data.get("status")
+        ok = route == case["expected_route"]
+        table.add_row(
+            case["id"],
+            str(data.get("issue_type") or "-").replace("_", " "),
+            str(data.get("priority") or "-"),
+            match_text(data),
+            str(data.get("verdict") or "-").replace("_", " "),
+            badge(route),
+            str(data.get("reason") or "-").replace("_", " "),
+            "[green]✓[/]" if ok else f"[red]✗ {case['expected_route']}[/]",
+        )
+    return table
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--api", default="http://localhost:8000/api/v1")
     parser.add_argument("--only", default="")
-    parser.add_argument("--details", action="store_true", help="print draft and explanation")
+    parser.add_argument("--details", action="store_true", help="print a card with the draft for each ticket")
     args = parser.parse_args()
 
+    console = Console()
     cases = json.loads(CASES.read_text())["cases"]
     if args.only:
         wanted = set(args.only.split(","))
         cases = [c for c in cases if c["id"] in wanted]
 
-    header = f"{'id':<12}{'group':<15}{'issue':<20}{'prio':<7}{'strength':<9}{'score':>6} {'verdict':<17}{'route':<9}{'reason':<17}ok"
-    print(header)
-    print("-" * len(header))
-    matched = 0
+    results: list[tuple[dict, dict]] = []
     with httpx.Client(base_url=args.api, timeout=30) as client:
         submitted = []
-        for case in cases:
-            payload = {"subject": case["subject"], "content": case["description"], "email": case["sender"]}
-            response = client.post("/tickets", json=payload)
-            response.raise_for_status()
-            submitted.append((case, response.json()["data"]["id"]))
+        try:
+            for case in cases:
+                payload = {"subject": case["subject"], "content": case["description"], "email": case["sender"]}
+                response = client.post("/tickets", json=payload)
+                response.raise_for_status()
+                submitted.append((case, response.json()["data"]["id"]))
+        except httpx.ConnectError:
+            console.print(f"[red]Cannot reach the API at {args.api}.[/] Start it with: docker compose up -d")
+            return 1
+        console.print(f"Submitted [bold]{len(submitted)}[/] tickets. Waiting for the workers...\n")
         for case, ticket_id in submitted:
-            data = wait_for_result(client, ticket_id)
-            route = data.get("route") or data.get("status")
-            ok = route == case["expected_route"]
-            matched += ok
-            score = "-" if data.get("top_score") is None else f"{data['top_score']:.2f}"
-            print(
-                f"{case['id']:<12}{case['group']:<15}{str(data.get('issue_type') or '-'):<20}"
-                f"{str(data.get('priority') or '-'):<7}{str(data.get('match_strength') or '-'):<9}{score:>6} "
-                f"{str(data.get('verdict') or '-'):<17}{route:<9}{str(data.get('reason') or '-'):<17}"
-                f"{'✓' if ok else '✗ expected ' + case['expected_route']}"
-            )
+            with console.status(f"Routing [bold]{case['id']}[/]..."):
+                data = wait_for_result(client, ticket_id)
+            results.append((case, data))
             if args.details:
-                print(f"    {data.get('explanation')}\n    draft: {(data.get('draft_response') or '-')[:300]!r}")
-    print(f"\n{matched}/{len(cases)} routed as expected")
+                render_ticket(case, data, console)
+
+    console.print(summary_table(results))
+    matched = sum((d.get("route") or d.get("status")) == c["expected_route"] for c, d in results)
+    console.print(f"\n[bold]{matched}/{len(results)}[/] routed as expected")
     return 0
 
 

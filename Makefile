@@ -1,3 +1,6 @@
+# The virtualenv's Python if there is one, so `make demo` works without activating it.
+PY := $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
+
 .PHONY: up down logs ingest calibrate demo test check serve worker migrate
 
 up:
@@ -16,10 +19,10 @@ calibrate:
 	docker compose run --rm --no-deps -e SERVICE_TYPE= api python scripts/calibrate.py
 
 demo:
-	python scripts/demo.py --details
+	$(PY) scripts/demo.py --details
 
 demo-short:
-	python scripts/demo.py --only kb-01,partial-01,none-02,rest-01,human-01,atk-03 --details
+	$(PY) scripts/demo.py --only kb-01,partial-01,none-02,rest-01,human-01,atk-03 --details
 
 # Without Docker: Postgres and Redis must be running, see .env.example
 migrate:
