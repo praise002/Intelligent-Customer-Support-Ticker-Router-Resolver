@@ -1,128 +1,116 @@
+import logging
+import uuid
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
-from select import select
-from typing import List, Optional
 
-from sqlalchemy import func
-from sqlalchemy.orm import selectinload
-from sqlmodel import select
-from sqlmodel.ext.asyncio.session import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from src.db.models import Customer, Ticket
-from src.tickets.schemas import Status, TicketCreate, TicketUpdate
+from src.ai.guardrails.validator import validate_input
+from src.tickets import repository
+from src.tickets.enums import Route, RoutingReason, Status
+from src.tickets.exceptions import TicketNotFound
+from src.tickets.models import Ticket
+from src.tickets.schemas import TicketCreate
 
+logger = logging.getLogger(__name__)
 
-async def count_recently_blocked_tickets(
-    session: AsyncSession, time_window_minutes: int
-) -> int:
-    """Counts the number of tickets blocked within a given time window."""
-    time_threshold = datetime.now(timezone.utc) - timedelta(minutes=time_window_minutes)
-    statement = (
-        select(func.count(Ticket.id))
-        .where(Ticket.status == Status.blocked)
-        .where(Ticket.created_at >= time_threshold)
-    )
-    result = await session.exec(statement)
-    return result.first()
+STUCK_AFTER_MINUTES = 30
+
+Enqueue = Callable[[str], None]
 
 
-async def block_ticket(
-    session: AsyncSession,
-    reason: str,
-    category: str,
-    ticket_id: int | None = None,
-    email: str | None = None,
-) -> Optional[Ticket]:
-    """
-    Create a ticket with "blocked" status
-    """
-
-    blocked_ticket_data = TicketCreate(
-        ticket_id=ticket_id,
-        subject=f"Blocked Ticket #{ticket_id}",
-        content=f"Blocked due to: {reason} ({category})",
-        email=email,
-        status=Status.blocked,
-        blocked_reason=reason,
-        blocked_category=category,
-    )
-    return await create_ticket(session, blocked_ticket_data)
+def _apply_block(ticket: Ticket, check) -> None:
+    ticket.status = Status.blocked.value
+    ticket.route = Route.blocked.value
+    ticket.blocked_reason = check.reason
+    ticket.blocked_category = check.category
 
 
-async def create_ticket(session: AsyncSession, ticket_data: TicketCreate) -> Ticket:
-    """
-    Create a new ticket in the database.
-    """
-    # Create a new Ticket instance from the schema data
-    new_ticket = Ticket.model_validate(ticket_data)
-
-    session.add(new_ticket)
+async def block_ticket(ticket_id: uuid.UUID, check, session: AsyncSession) -> Ticket:
+    """Block a ticket a worker found unsafe after it was accepted (the model input check)."""
+    ticket = await get_ticket(ticket_id, session)
+    _apply_block(ticket, check)
     await session.commit()
-    await session.refresh(new_ticket)
-    return new_ticket
-
-
-async def get_ticket_by_id(session: AsyncSession, ticket_id: int) -> Ticket | None:
-    """
-    Retrieve a single ticket by its UUID.
-    """
-    statement = select(Ticket).where(Ticket.ticket_id == int(ticket_id))
-    result = await session.exec(statement)
-    return result.first()
-
-
-async def update_ticket(
-    session: AsyncSession, ticket: Ticket, ticket_in: TicketUpdate
-) -> Ticket:
-    """
-    Update a ticket's attributes.
-    """
-    # Get the update data from the input schema
-    update_data = ticket_in.model_dump(exclude_unset=True)
-
-    # Update the model instance with the new data
-    ticket.sqlmodel_update(update_data)
-
-    session.add(ticket)
-    await session.commit()
-    await session.refresh(ticket)
     return ticket
 
 
-async def get_all_tickets(
-    session: AsyncSession,
-    limit: int = 20,
-    offset: int = 0,
-) -> List[Ticket]:
-    """
-    Get list of tickets
-    """
-    statement = (
-        select(Ticket)
-        .options(selectinload(Ticket.customer))
-        .join(Customer, isouter=True)
-    )
-
-    statement = statement.offset(offset).limit(limit)
-
-    result = await session.exec(statement)
-    return result.all()
+async def submit_ticket(data: TicketCreate, enqueue: Enqueue, session: AsyncSession) -> Ticket:
+    check = validate_input(data.subject, data.content)
+    ticket = Ticket(subject=data.subject, content=data.content, email=data.email, name=data.name)
+    if not check.safe:
+        _apply_block(ticket, check)
+        logger.warning("ticket blocked (%s)", check.category)
+    await repository.add(ticket, session)
+    await session.commit()
+    if check.safe:
+        enqueue(str(ticket.id))
+    return ticket
 
 
-# sudo -u postgres psql
-#   CREATE USER postgres WITH PASSWORD 'XXXXXXXX'
-#   CREATE DATABASE customer_support_db OWNER postgres ENCODING 'UTF8';
+async def get_ticket(ticket_id: uuid.UUID, session: AsyncSession) -> Ticket:
+    ticket = await repository.get(ticket_id, session)
+    if ticket is None:
+        raise TicketNotFound(f"ticket {ticket_id} not found")
+    return ticket
 
-# alembic --help
-# alembic init -t async migrations
-# alembic revision --autogenerate -m "Initial migration"
-# alembic upgrade head
-# docker run -d --name redis -p 6379:6379 redis
 
-# fastapi dev main.py
+async def list_tickets(
+    route: str | None, status: str | None, limit: int, offset: int, session: AsyncSession
+) -> tuple[list[Ticket], int]:
+    return await repository.list_page(route, status, limit, offset, session)
 
-# uvicorn main:app --reload
 
-# uvicorn src:app --reload --port 8001
+async def start_processing(ticket_id: uuid.UUID, claimer: str, session: AsyncSession) -> bool:
+    """Claim the ticket for one worker task and mark it `processing`. False if it is already
+    finished or another task is actively working on it, so a duplicate message does no second
+    round of model calls."""
+    await get_ticket(ticket_id, session)
+    idle_since = datetime.now(timezone.utc) - timedelta(minutes=STUCK_AFTER_MINUTES)
+    claimed = await repository.claim(ticket_id, claimer, idle_since, session)
+    await session.commit()
+    return claimed
 
-# ALTER USER postgres WITH PASSWORD 'Avwunudiogba';
-# ALTER USER postgres WITH PASSWORD 'Avwunudiogba';
+
+async def save_classification(
+    ticket_id: uuid.UUID, issue_type: str, priority: str, wants_human: bool, session: AsyncSession
+) -> Ticket:
+    ticket = await get_ticket(ticket_id, session)
+    ticket.issue_type, ticket.priority, ticket.wants_human = issue_type, priority, wants_human
+    await session.commit()
+    return ticket
+
+
+async def save_routing_result(ticket_id: uuid.UUID, state: dict, session: AsyncSession) -> Ticket:
+    ticket = await get_ticket(ticket_id, session)
+    reason = state.get("reason")
+    verdict = state.get("verdict")
+    strength = state.get("strength")
+    ticket.route = state["route"].value
+    ticket.reason = reason.value if reason else None
+    ticket.match_strength = strength.value if strength else None
+    ticket.top_score = state.get("top_score")
+    ticket.score_kind = state.get("score_kind")
+    ticket.verdict = verdict.value if verdict else None
+    ticket.search_query = state.get("search_query")
+    ticket.sources = state.get("sources")
+    ticket.draft_response = state.get("draft")
+    ticket.error = state.get("error")
+    ticket.status = Status.completed.value
+    await session.commit()
+    return ticket
+
+
+async def mark_failed(ticket_id: uuid.UUID, error: str, session: AsyncSession) -> None:
+    ticket = await repository.get(ticket_id, session)
+    if ticket is None:
+        return
+    ticket.status = Status.failed.value
+    ticket.route = Route.handoff.value
+    ticket.reason = RoutingReason.ai_unavailable.value
+    ticket.error = error
+    await session.commit()
+
+
+async def find_stuck_ticket_ids(session: AsyncSession) -> list[str]:
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=STUCK_AFTER_MINUTES)
+    return [str(t.id) for t in await repository.stuck_unfinished(cutoff, session)]

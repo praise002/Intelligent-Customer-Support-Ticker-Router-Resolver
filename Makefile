@@ -1,92 +1,40 @@
-ifneq (,$(wildcard ./.env))
-include .env
-export 
-ENV_FILE_PARAM = --env-file .env
+# The virtualenv's Python if there is one, so `make demo` works without activating it.
+PY := $(shell test -x .venv/bin/python && echo .venv/bin/python || echo python3)
 
-endif
-
-build:
-	docker compose up --build -d --remove-orphans
-
-up_build:
-	docker compose -f docker-compose.dev.yml up --build 
+.PHONY: up down logs ingest calibrate demo test check serve worker migrate
 
 up:
-	docker compose up 
-
-up_d:
-	docker compose up -d
-
-up_f:
-	docker compose -f docker-compose.dev.yml up 
+	docker compose up --build -d
 
 down:
 	docker compose down
 
-down_f:
-	docker compose -f docker-compose.dev.yml down
+logs:
+	docker compose logs -f api worker
 
-show_logs:
-	docker compose logs
+ingest:
+	docker compose run --rm --no-deps -e SERVICE_TYPE= api python scripts/ingest_kb.py
 
-serv:
-	uvicorn src:app --reload
+calibrate:
+	docker compose run --rm --no-deps -e SERVICE_TYPE= api python scripts/calibrate.py
 
-create_env:
-	python3.12 -m venv venv
+demo:
+	$(PY) scripts/demo.py --details
 
-reqn:
-	pip install -r requirements.txt
+demo-short:
+	$(PY) scripts/demo.py --only kb-01,partial-01,none-02,rest-01,human-01,atk-03 --details
 
-ureqn:
-	pip freeze > requirements.txt
-
-alembic_init:
-	alembic init -t async migrations
-
-mmig: 
-	if [ -z "$(message)" ]; then \
-		alembic revision --autogenerate; \
-	else \
-		alembic revision --autogenerate -m "$(message)"; \
-	fi
-
-mmig_auto:
-	alembic revision --autogenerate
-	
-mig:
+# Without Docker: Postgres and Redis must be running, see .env.example
+migrate:
 	alembic upgrade head
 
-tests:
-	pytest --disable-warnings -vv -x -s
+serve:
+	uvicorn src.main:app --reload
 
-random_s:
-	python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+worker:
+	celery -A src.tickets.celery_config.celery_app worker --loglevel=info --pool=solo -Q classification,processing
 
-ngrok:
-	ngrok http 7000
+test:
+	pytest -q
 
-celery:
-	celery -A src.tickets.celery_config.celery_app worker --loglevel=info --concurrency=3 -Q classification,processing
-
-celery-beat:
-	celery -A src.tickets.celery_config.celery_app beat --loglevel=info
-
-redis:
-	docker run --name redis -p 6379:6379 redis
-
-redis_d:
-	docker run -d --name redis -p 6379:6379 redis
-
-
-# sudo systemctl restart docker
-# 	source venv/bin/activate
-# docker compose -f docker-compose.dev.yml web logs 
-# docker compose -f docker-compose.dev.yml up  --force-recreate
-# docker compose -f docker-compose.dev.yml up  --force-recreate web
-# docker compose -f docker-compose.dev.yml up --build --force-recreate web
-# docker compose -f docker-compose.dev.yml restart celery
-# docker exec -it container_id sh
-# docker exec -it 814d267be2aa sh
-# cat /app/src/tickets/tasks.py
-# docker run -it --rm -v $(pwd):/app backend-celery-1 python -c "from src.tickets.celery_config import celery_app"
+check: test

@@ -1,3 +1,5 @@
+> **Historical.** This describes the first version of the project (Zendesk integration, blended confidence score, routes auto_resolve / human_review / escalate). The current design is in [README.md](README.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
 # Evaluation Strategy
 ## Ticket Router & Resolver
 

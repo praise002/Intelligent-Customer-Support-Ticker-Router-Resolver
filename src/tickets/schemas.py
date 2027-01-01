@@ -1,166 +1,73 @@
 import uuid
 from datetime import datetime
-from enum import Enum
-from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field
 
-SUCCESS_EXAMPLE = "success"
-FAILURE_EXAMPLE = "failure"
-
-
-class ZendeskWebhookPayload(BaseModel):
-    id: str
-    subject: str
-    description: str
-    status: str
-    priority: str
-    requester_email: str
-    created_at: str
+from src.tickets.enums import (
+    IssueType,
+    MatchStrength,
+    Priority,
+    Route,
+    RoutingReason,
+    Status,
+    Verdict,
+)
+from src.workflow.routing import explain_route
 
 
-class PlanType(str, Enum):
-    free = "Free"
-    premium = "Premium"
-    enterprise = "Enterprise"
+class TicketCreate(BaseModel):
+    """A support ticket as submitted by a customer."""
 
+    subject: str = Field(min_length=3, max_length=200)
+    content: str = Field(min_length=10, max_length=5000)
+    email: EmailStr
+    name: str | None = Field(default=None, max_length=100)
 
-class Priority(str, Enum):
-    HIGH = "high"
-    MEDIUM = "medium"
-    LOW = "low"
-
-
-class Urgency(str, Enum):
-    high = "high"
-    medium = "medium"
-    low = "low"
-
-
-class Status(Enum):
-    pending = "pending"
-    completed = "completed"
-    failed = "failed"
-    blocked = "blocked"
-
-
-class IssueType(str, Enum):
-    account_verification = "account_verification"
-    cards = "cards"
-    transfers = "transfers"
-    integrations = "integrations"
-    fees = "fees"
-    account_access = "account_access"
-    technical = "technical"
-    general = "general"
-
-
-class RoutingDecision(str, Enum):
-    AUTO_RESOLVE = "auto_resolve"
-    HUMAN_REVIEW = "human_review"
-    ESCALATE = "escalate"
-
-
-class SupportResponse(BaseModel):
-    """Structured response from LLM"""
-
-    response: str = Field(description="Helpful answer to the customer")
-    confidence: float = Field(
-        description="Confidence score 0.0-1.0 that this resolves the issue",
-        ge=0.0,
-        le=1.0,
+    model_config = ConfigDict(
+        json_schema_extra={
+            "example": {
+                "subject": "Withdrawal fee to GTBank",
+                "content": "How much do I pay when I withdraw 250,000 naira to my Nigerian bank account?",
+                "email": "tola.adebayo@example.com",
+                "name": "Tola Adebayo",
+            }
+        }
     )
 
 
-class LLMProvider(str, Enum):
-    NVIDIA = "nvidia"
-    GROQ = "groq"
-    OPENAI = "openai"
+class SourceOut(BaseModel):
+    title: str
+    section: str
+    score: float
+    snippet: str
 
 
-class WebFormTicket(BaseModel):
-    """Schema for web form submissions"""
+class TicketOut(BaseModel):
+    """A ticket with its routing result. Routing fields stay empty while status is pending."""
 
-    ticket_id: int | None = None
-    subject: str
-    content: str
-    email: EmailStr
-    name: str | None = None
-
-
-class TicketBase(BaseModel):
-    ticket_id: int
-    subject: str
-    content: str
-    email: EmailStr
-
-
-class TicketCreate(TicketBase):
-    pass
-
-
-class TicketUpdate(BaseModel):
-    urgency: Urgency | None = None
-    issue_type: IssueType | None = None
-    status: Status | None = None
-    retrieval_score: float | None = None
-    generated_response: str | None = None
-    llm_confidence: float | None = None
-    semantic_similarity: float | None = None
-    final_confidence: float | None = None
-    routing_decision: RoutingDecision | None = None
-    judge_tone_empathy: float | None = None
-    judge_response_quality: float | None = None
-    judge_faithfulness: float | None = None
-    judge_groundedness: float | None = None
-    judge_overall: float | None = None
-    judge_pass: bool | None = None
-    judge_reason: str | None = None
-
-
-class TicketResponseData(TicketBase):
     id: uuid.UUID
-    customer_id: uuid.UUID | None
-    created_at: datetime
-    updated_at: datetime
-    name: str | None = None
-
-    # AI-populated fields
-    urgency: Urgency | None = None
+    subject: str
+    content: str
+    email: EmailStr
+    status: Status
+    priority: Priority | None = None
     issue_type: IssueType | None = None
-    retrieval_score: float | None
-    generated_response: str | None
-    llm_confidence: float | None
-    semantic_similarity: float | None
-    final_confidence: float | None
-    routing_decision: RoutingDecision | None
-    judge_tone_empathy: float | None = None
-    judge_response_quality: float | None = None
-    judge_faithfulness: float | None = None
-    judge_groundedness: float | None = None
-    judge_overall: float | None = None
-    judge_pass: bool | None = None
-    judge_reason: str | None = None
+    route: Route | None = None
+    reason: RoutingReason | None = None
+    match_strength: MatchStrength | None = None
+    top_score: float | None = None
+    score_kind: str | None = None
+    verdict: Verdict | None = None
+    search_query: str | None = None
+    sources: list[SourceOut] | None = None
+    draft_response: str | None = None
+    blocked_category: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
 
     model_config = ConfigDict(from_attributes=True)
 
-
-class TicketResponse(BaseModel):
-    status: str
-    message: str
-    data: list[TicketResponseData]
-
-
-class TicketClassification(BaseModel):
-    issue_type: Literal[
-        "account_verification",
-        "cards",
-        "transfers",
-        "integrations",
-        "fees",
-        "account_access",
-        "technical",
-        "general",
-    ]
-    urgency: Literal["high", "medium", "low"]
-    reasoning: str
+    @computed_field
+    @property
+    def explanation(self) -> str | None:
+        return explain_route(self.route, self.reason, self.match_strength, self.top_score)
